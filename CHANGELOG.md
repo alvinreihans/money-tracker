@@ -27,6 +27,7 @@ docs/specs/SPEC-catat-tuntas.md (fase 1 & 2 selesai di 2.4.0, fase 3 di 2.5.0, f
 - Perlu menjalankan migrasi `20261206000000_paylater_gabungan.sql` dan `20261206000001_urungkan_pembayaran_kode.sql` (`npm run db:migrate`) sebelum fitur ini dipakai di produksi. Skrip uji baru `npm run uji:paylater` menguji RPC-nya di database sungguhan dengan akun sementara.
 
 ### Diperbaiki
+- Kolom `saldo_sementara` di kantong tidak bisa lagi dinyalakan ulang lewat update oleh pemilik akun (hak UPDATE yang seharusnya tidak ada dicabut lewat migrasi `20261207000000_cabut_update_saldo_sementara.sql`; perlu `npm run db:migrate`).
 - `tanggalSah` tidak lagi melempar galat untuk tanggal yang mustahil seperti "2026-13-40" (kini dianggap tidak sah).
 - **AI lebih tepat** (SPEC-ketepatan-ai, dari UAT produksi 6 Des 2026).
   - **Tanya AI bisa menemukan merchant yang disebut sebagian.** "Ubah semua merchant MIDI jadi Belanja harian" kini menemukan "MIDI KOTA WISATA 2" dan sejenisnya (sebutan minimal 3 huruf, diawali kata nama merchant). Kartu usulan menyebut nama merchant yang ikut. Pencarian dengan nama persis yang kosong diulang otomatis sebagai kata.
