@@ -350,6 +350,35 @@ export function saringHalusinasiPaylater<E extends { paylater: InfoPaylater | nu
   };
 }
 
+const KATA_BAYAR = /\b(bayar|bayarin|membayar|lunasi|melunasi|pelunasan|tagihan)\b/i;
+/** Yang disebut sesudah "dari/pakai/pake/via/lewat/dengan": sumber uang. */
+const SESUDAH_SUMBER = /\b(?:dari|pakai|pake|via|lewat|dengan|dgn)\s+([^,.;]+)/gi;
+
+/**
+ * Bayar tagihan paylater (SPEC-ketepatan-ai B6): model kadang mengisi `payment_method` dengan nama paylater itu
+ * sendiri ("bayar spaylater 150rb dari seabank" → "Shopee PayLater") dan melewatkan `cicilan`, sehingga uangnya
+ * seolah keluar dari kantong PayLater dan pertanyaan cicilan tidak muncul. Hanya untuk ketikan yang jelas MEMBAYAR
+ * tagihan paylater (kata bayar/lunasi/tagihan + nama penyedia, tanpa hasil `paylater` belanja): `cicilan` diisi nama
+ * penyedia bila kosong, dan `payment_method` berupa nama paylater diganti kantong yang disebut sesudah "dari/pakai/…"
+ * (bila ada di daftar kantong user) atau dikosongkan supaya aplikasi bertanya. Ketikan yang memakai paylater sebagai
+ * sumber ("bayar listrik 100rb pakai spaylater") adalah belanja, tidak disentuh.
+ */
+export function perbaikiBayarPaylater<E extends { paylater: InfoPaylater | null; cicilan: string | null; payment_method: string | null }>(e: E, teks: string, kantong: string[] = []): E {
+  const penyedia = penyediaPaylater(teks);
+  if (!penyedia || e.paylater || !KATA_BAYAR.test(teks)) return e;
+  const sumber = [...teks.matchAll(SESUDAH_SUMBER)].map((m) => m[1].trim());
+  if (sumber.some((s) => penyediaPaylater(s.slice(0, 30)))) return e;
+  const cicilan = e.cicilan ?? penyedia;
+  let payment_method = e.payment_method;
+  if (penyediaPaylater(payment_method)) {
+    const ketemu = kantong
+      .filter((n) => normal(n) && !penyediaPaylater(n) && sumber.some((s) => normal(s).includes(normal(n))))
+      .sort((a, b) => b.length - a.length)[0];
+    payment_method = ketemu ?? null;
+  }
+  return cicilan === e.cicilan && payment_method === e.payment_method ? e : { ...e, cicilan, payment_method };
+}
+
 /** Keterangan transaksi pembayaran cicilan: "Cicilan 2/3 · Shopee PayLater". */
 export const keteranganCicilan = (r: Pick<Cicilan, "tenor" | "penyedia">, ke: number) =>
   `Cicilan ${ke}/${r.tenor}${r.penyedia ? ` · ${r.penyedia}` : ""}`;

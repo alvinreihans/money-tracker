@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { ingatKategori, ingatKategoriDetail, lipatOcr, merchantMengandung, merchantSama, type BarisIngat } from "../src/lib/ingat.ts";
-import { saringHalusinasiPaylater } from "../src/lib/pinjaman.ts";
+import { perbaikiBayarPaylater, saringHalusinasiPaylater } from "../src/lib/pinjaman.ts";
 import { kategoriDariKamus, slugDariKamus } from "../src/lib/kamus-merchant.ts";
 import { lengkapiArgumen, periodeDisebut, SEMUA_WAKTU_DARI, tanggalSah } from "../src/lib/tanya.ts";
 import { buildSystemPrompt, normalize, penolakanBukti, teksBuktiGagal } from "../src/lib/extract.ts";
@@ -178,6 +178,37 @@ assert.equal(ingatKategoriDetail([b("Shopee", "bills")], "ShopeeFood", "expense"
   assert.equal(saringHalusinasiPaylater({ ...dasar, payment_method: "Kredivo" }, "kopi 20rb").payment_method, null, "payment_method nama paylater tanpa petunjuk dikosongkan");
   // Merchant lain yang kebetulan mengandung kata biasa tidak ikut dibuang.
   assert.equal(saringHalusinasiPaylater({ ...dasar, merchant: "Shopee Indonesia" }, "beli case hp 35rb").merchant, "Shopee Indonesia");
+}
+
+// ---------------------------------------------------------------- B6: bayar tagihan paylater, sumber uang
+{
+  const kantong = ["SeaBank", "BRI", "Jago", "Shopee PayLater"];
+  const groqKeliru = { paylater: null, cicilan: null as string | null, payment_method: "Shopee PayLater" as string | null, amount: 150_000 };
+  // Kasus nyata UAT lokal: Groq mengisi sumber dengan nama paylater dan melewatkan cicilan.
+  const a = perbaikiBayarPaylater(groqKeliru, "bayar spaylater 150rb dari seabank", kantong);
+  assert.deepEqual([a.payment_method, a.cicilan, a.amount], ["SeaBank", "Shopee PayLater", 150_000], "sumber dari kantong yang disebut; cicilan terisi");
+  assert.equal(perbaikiBayarPaylater(groqKeliru, "bayar tagihan spaylater pake bri", kantong).payment_method, "BRI", "pake");
+  assert.equal(perbaikiBayarPaylater(groqKeliru, "lunasi spaylater 150rb via jago", kantong).payment_method, "Jago", "via");
+  assert.equal(perbaikiBayarPaylater(groqKeliru, "bayar spaylater 150rb dari Sea Bank", kantong).payment_method, "SeaBank", "spasi di nama kantong tidak menghalangi");
+  const tanpaSumber = perbaikiBayarPaylater(groqKeliru, "bayar spaylater 150rb", kantong);
+  assert.deepEqual([tanpaSumber.payment_method, tanpaSumber.cicilan], [null, "Shopee PayLater"], "sumber tidak disebut: dikosongkan supaya ditanya");
+  assert.equal(perbaikiBayarPaylater(groqKeliru, "bayar spaylater 150rb dari bank antah berantah", kantong).payment_method, null, "kantong yang disebut tidak ada di daftar: dikosongkan");
+  assert.equal(perbaikiBayarPaylater(groqKeliru, "bayar spaylater 150rb dari shopee paylater", kantong), groqKeliru, "sumbernya paylater itu sendiri: dibiarkan (belanja, bukan pelunasan)");
+  assert.equal(perbaikiBayarPaylater({ ...groqKeliru, cicilan: "Shopee PayLater" }, "bayar spaylater 150rb dari seabank", kantong).payment_method, "SeaBank", "cicilan sudah terisi: sumber tetap dibetulkan");
+  // Penyedia lain.
+  assert.deepEqual([perbaikiBayarPaylater({ ...groqKeliru, payment_method: "SPinjam" }, "bayar cicilan spinjam 350rb dari jago", kantong).payment_method, perbaikiBayarPaylater({ ...groqKeliru, payment_method: "SPinjam" }, "bayar cicilan spinjam 350rb dari jago", kantong).cicilan], ["Jago", "SPinjam"]);
+  // Tidak berubah (objek yang sama): sudah benar, belanja, tanpa kata bayar, tanpa penyedia.
+  const benar = { paylater: null, cicilan: "Shopee PayLater", payment_method: "SeaBank" };
+  assert.equal(perbaikiBayarPaylater(benar, "bayar spaylater 150rb dari seabank", kantong), benar, "sudah benar");
+  const belanja = { paylater: { penyedia: "Shopee PayLater", tenor: 3, per_cicilan: null, jatuh_tempo: null }, cicilan: null, payment_method: null };
+  assert.equal(perbaikiBayarPaylater(belanja, "bayar sepatu 300rb spaylater 3x", kantong), belanja, "ada hasil paylater (belanja bertenor)");
+  const pakai = { paylater: null, cicilan: null, payment_method: "Shopee PayLater" };
+  assert.equal(perbaikiBayarPaylater(pakai, "bayar listrik 100rb pakai spaylater", kantong), pakai, "memakai paylater sebagai sumber = belanja");
+  assert.equal(perbaikiBayarPaylater(pakai, "beli hp 3jt kredivo 6x", kantong), pakai, "tanpa kata bayar");
+  assert.equal(perbaikiBayarPaylater(pakai, "bayar kopi 25rb gopay", kantong), pakai, "tanpa penyedia paylater");
+  const biasa = { paylater: null, cicilan: null, payment_method: "ShopeePay" };
+  assert.equal(perbaikiBayarPaylater(biasa, "bayar warteg 17rb shopeepay", kantong), biasa, "ShopeePay biasa tidak dianggap paylater");
+  assert.deepEqual(perbaikiBayarPaylater(groqKeliru, "bayar spaylater 150rb dari seabank"), { ...groqKeliru, cicilan: "Shopee PayLater", payment_method: null }, "tanpa daftar kantong: dikosongkan, tidak error");
 }
 
 // ---------------------------------------------------------------- B1 & B2: status & tanggal bukti
