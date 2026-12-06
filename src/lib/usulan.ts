@@ -1,4 +1,5 @@
 import { cocokkanKantong, hitungSaldo, kantongDeposito, type Kantong } from "@/lib/kantong";
+import { merchantSama } from "@/lib/ingat";
 import { tebakJenisKantong } from "@/lib/lembaga";
 import { KELOMPOK, NAMA_KELOMPOK, type Kelompok } from "@/lib/metode";
 import type { TxPeriksa } from "@/lib/periksa";
@@ -355,7 +356,12 @@ export function usulUbahKategori(serupa: { expense: TxUsulan[]; income: TxUsulan
   const kelompok: Kelompok | null = type === "expense" ? (KELOMPOK.includes(args.kelompok as Kelompok) ? (args.kelompok as Kelompok) : "keinginan") : null;
   const catatan: string[] = [];
   if (!ada) catatan.push(`Kategori ${type === "expense" ? "pengeluaran" : "pemasukan"} ${nama} dibuat${kelompok ? ` (kelompok ${NAMA_KELOMPOK[kelompok]})` : ""}.`);
-  catatan.push(`Transaksi berikutnya dari ${merchant} otomatis ${nama}.`);
+  // Sebutan sebagian ("MIDI"): yang ikut bisa beberapa nama merchant; ingatan berikutnya hanya
+  // berlaku untuk nama yang sama persis, jadi janjinya tidak ditulis (SPEC-ketepatan-ai A1).
+  const namaIkut = [...new Set(ubah.map((t) => t.merchant?.trim()).filter((x): x is string => Boolean(x)))];
+  const samaSemua = namaIkut.length > 0 && namaIkut.every((n) => merchantSama(n, merchant));
+  if (namaIkut.length > 1 || !samaSemua) catatan.push(`Mencakup nama merchant: ${namaIkut.slice(0, 5).join(", ")}${namaIkut.length > 5 ? ` dan ${namaIkut.length - 5} lainnya` : ""}.`);
+  if (samaSemua) catatan.push(`Transaksi berikutnya dari ${merchant} otomatis ${nama}.`);
   const dipakai = potong(ubah, catatan);
   const usulan: UsulanAksi = {
     kunci: kunciBaru(),

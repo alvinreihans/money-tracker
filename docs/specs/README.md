@@ -50,6 +50,8 @@ Bagian **Belum diterapkan** di akhir spec berisi rencana yang belum ada di kode.
 | [kantong-sendiri](SPEC-kantong-sendiri.md) | Pindah antar kantong sendiri, buat kantong di tempat, impor ingat kategori, SPayLater | diterapkan, 2.14.0 |
 | [periksa-dulu](SPEC-periksa-dulu.md) | Hasil Catat dicek dulu sebelum tersimpan, Simpan semua, rincian pratinjau rekening koran, "Cara dicatat" | diterapkan, 2.15.0 |
 | [asisten-agen](SPEC-asisten-agen.md) | Tanya AI jadi agen: alat baca lebar, usulan ubah data, model ringan/berat otomatis | diterapkan, 2.16.0 |
+| [ketepatan-ai](SPEC-ketepatan-ai.md) | Perbaikan ketepatan AI dari UAT produksi: pencarian merchant & rentang Tanya AI, gambar gagal/bukan transaksi, tanggal tak terbaca, kamus merchant, ingatan seri | diterapkan di kode, belum dirilis |
+| [paylater-gabungan](SPEC-paylater-gabungan.md) | Bayar tagihan PayLater gabungan: beberapa cicilan lintas rencana dalam satu pembayaran, dicocokkan ke satu baris rekening koran | tahap 1 diterapkan di kode, migrasi belum dijalankan |
 
 ## Spec baru
 

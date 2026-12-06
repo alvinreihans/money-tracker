@@ -766,6 +766,53 @@ const KANTONG_BRI: KantongRencana[] = [{ id: "bri", name: "BRI", kind: "bank", n
   assert.deepEqual(ada.tawaranKantong.map((t) => t.name), ["SPinjam"]);
 }
 
+// D-3b (SPEC-paylater-gabungan G4): satu baris bayar tagihan melunasi beberapa cicilan lintas rencana.
+{
+  const KANTONG_SEA: KantongRencana[] = [{ id: "sea", name: "SeaBank", kind: "bank", nomor_akhir: "1234", saldo_awal: 900_000, saldo_per: "2026-08-01", saldo_sejak: "2026-08-01T00:00:00+07:00" }];
+  const bacaTagihan = (nominal: number) =>
+    bacaRekening(pdf(...seabankBulan({ dari: "01 AUG 2026", sampai: "31 AUG 2026", awal: 900_000, baris: [{ tgl: "03 AUG", atas: ["Shopee - SPayLater"], n: -nominal, bawah: ["Payment"] }] })));
+  const rencana = (id: string, nama: string, nominal: number, tenor: number, awal: string, dibayar: number[]) => ({ id, nama, penyedia: "Shopee PayLater", category: "shopping", tenor, jatuh_tempo_awal: awal, nominal, dibayar });
+  const jalankan = (nominal: number, cicilan: ReturnType<typeof rencana>[], sudahAda = new Set<string>()) =>
+    rencanakan({ bacaan: [bacaTagihan(nominal)], kantong: KANTONG_SEA, transaksi: [], kategori: null, sudahAda, cicilan });
+
+  // Sepatu (100rb, ke-2 jatuh tempo 5 Agu) + HP (250rb, ke-1 jatuh tempo 3 Agu) = 350rb: kombinasi tunggal.
+  const sepatu = rencana("c1", "Sepatu", 100_000, 3, "2026-07-05", [1]);
+  const hp = rencana("c2", "HP", 250_000, 2, "2026-08-03", []);
+  const r = jalankan(350_000, [sepatu, hp]);
+  const bayar = r.sisip.filter((t) => t.cicilan_id);
+  assert.deepEqual(bayar.map((t) => [t.merchant, t.amount, t.cicilan_ke, t.type]), [["HP", 250_000, 1, "expense"], ["Sepatu", 100_000, 2, "expense"]], "dua cicilan, urut jatuh tempo");
+  assert.ok(bayar.every((t) => t.perlu_dilengkapi === false && /tagihan gabungan 2 cicilan/.test(t.description ?? "")));
+  assert.ok(bayar[0].ref_bank && !bayar[0].ref_bank.includes("#"), "pengenal baris bank di cicilan pertama");
+  assert.equal(bayar[1].ref_bank, `${bayar[0].ref_bank}#2`, "cicilan kedua: pengenal turunan (indeks unik)");
+  assert.equal(r.rekening[0].cicilan, 2);
+  assert.equal(r.sisip.filter((t) => t.type === "transfer").length, 0, "bukan pindah kantong ke kantong utang");
+  assert.equal(r.tawaranKantong.length, 0, "tanpa tawaran kantong Shopee PayLater");
+  assert.equal(new Set(bayar.map((t) => t.kunci)).size, 2, "kunci tiap transaksi berbeda");
+
+  // Impor ulang: pengenal baris bank sudah ada → tidak menggandakan.
+  const ulang = jalankan(350_000, [sepatu, hp], new Set([bayar[0].ref_bank!]));
+  assert.equal(ulang.sisip.filter((t) => t.cicilan_id).length, 0, "impor ulang tidak menggandakan");
+
+  // Ambigu: dua rencana bernominal sama dan jatuh tempo sama → beberapa kombinasi → tidak ditebak (pindah kantong biasa).
+  const kopi = rencana("c3", "Kopi", 50_000, 2, "2026-08-03", []);
+  const teh = rencana("c4", "Teh", 50_000, 2, "2026-08-03", []);
+  const ambigu = jalankan(100_000, [kopi, teh]);
+  assert.equal(ambigu.sisip.filter((t) => t.cicilan_id).length, 0, "ambigu: tidak ada cicilan yang ditautkan");
+  assert.equal(ambigu.sisip.filter((t) => t.type === "transfer").length, 1, "jatuh ke pindah kantong ke kantong utang (D-4)");
+
+  // Bentrok dengan satu cicilan tunggal bernominal sama (di luar ±7 hari): tidak ditebak sebagai kombinasi.
+  const jauh = rencana("c5", "Tas", 100_000, 2, "2026-08-25", []);
+  const lain = rencana("c6", "Kaos", 60_000, 2, "2026-08-03", []);
+  const bentrok = jalankan(100_000, [jauh, lain]);
+  assert.equal(bentrok.sisip.filter((t) => t.cicilan_id).length, 0, "ada cicilan tunggal sama nominal: tidak dipaksa jadi kombinasi");
+
+  // Kombinasi yang melompati cicilan (ke-1 tanpa ke-2) tidak sah: 100rb + 100rb dari rencana yang sama = ke-2 + ke-3 bila ke-1 sudah dibayar.
+  const dua = jalankan(200_000, [rencana("c7", "Jaket", 100_000, 3, "2026-07-05", [1])]);
+  assert.deepEqual(dua.sisip.filter((t) => t.cicilan_id).map((t) => t.cicilan_ke), [2, 3], "satu rencana, dua cicilan berurutan");
+  // Bank lain dan jumlah yang tidak cocok: perilaku lama.
+  assert.equal(jalankan(123_456, [sepatu, hp]).sisip.filter((t) => t.cicilan_id).length, 0, "jumlah tidak cocok kombinasi mana pun");
+}
+
 // E-3: rekening yang belum dikenal → satu-satunya kantong bank bernama sama tanpa nomor_akhir.
 {
   const tanpaNomor: KantongRencana[] = [{ id: "b0", name: "BRI", kind: "bank", nomor_akhir: null, saldo_awal: 0, saldo_per: "2026-10-01" }];

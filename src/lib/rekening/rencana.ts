@@ -3,7 +3,7 @@ import { kantongBank, namaSama } from "@/lib/arah";
 import { ingatKategori, type BarisIngat } from "@/lib/ingat";
 import { emojiJenis, namaEwallet, namaLembaga, tebakJenisKantong } from "@/lib/lembaga";
 import { bakukanPaylater, penyediaPaylater } from "@/lib/paylater-nama";
-import { jatuhTempoKe, keteranganCicilan, type Cicilan } from "@/lib/pinjaman";
+import { HARI_KOMBINASI, jatuhTempoKe, keteranganCicilan, kombinasiCicilan, type Cicilan, type TagihanCicilan } from "@/lib/pinjaman";
 import { bersihkanMerchant, kategoriLayanan } from "@/lib/rekening/merchant";
 import { namaRekening } from "@/lib/rekening/baca";
 import { NAMA_BANK, type Bank, type BarisBank, type DepositoBank, type HasilBaca, type RekeningBank } from "@/lib/rekening/jenis";
@@ -23,7 +23,7 @@ import {
   type SatuanTenor,
 } from "@/lib/simpanan";
 import { ikutSaldo, saldoSejak, type SaldoSejak } from "@/lib/waktu";
-import { fmtIDR } from "@/lib/format";
+import { fmtIDR, geserHari } from "@/lib/format";
 
 /**
  * Rekening koran yang sudah dibaca → rencana impor (spec §3–§8), fungsi
@@ -1181,10 +1181,68 @@ export function rencanakan(m: MasukanRencana): Rencana {
     }
     return pilih;
   };
+  // 6a'. Tagihan gabungan (SPEC-paylater-gabungan G4): satu baris debet melunasi beberapa cicilan
+  //      lintas rencana. Hanya bila kombinasinya TUNGGAL (berurutan per rencana, jumlah persis, jatuh
+  //      tempo ≤ 45 hari) dan tidak ada satu cicilan pun yang jumlahnya sama (yang itu urusan 6a).
+  const gabunganCocok = (a: BarisKerja): TagihanCicilan[] | null => {
+    const pl = penyediaBaris(a);
+    if (!pl || a.nominal >= 0) return null;
+    const batas = geserHari(a.tanggal, HARI_KOMBINASI);
+    const kandidat: TagihanCicilan[] = [];
+    for (const r of m.cicilan ?? []) {
+      if (![r.penyedia, r.nama].some((n) => n && normal(bakukanPaylater(n)) === normal(pl))) continue;
+      const pakai = cicilanTerpakai.get(r.id);
+      for (let ke = 1; ke <= r.tenor; ke++) {
+        if (r.dibayar.includes(ke) || pakai?.has(ke)) continue;
+        const jatuhTempo = jatuhTempoKe(r.jatuh_tempo_awal, ke);
+        if (jatuhTempo <= batas) kandidat.push({ rencanaId: r.id, nama: r.nama, ke, tenor: r.tenor, jatuhTempo, nominal: Number(r.nominal) });
+      }
+    }
+    const semua = kombinasiCicilan(kandidat, -a.nominal);
+    if (semua.some((k) => k.length === 1)) return null;
+    const banyak = semua.filter((k) => k.length >= 2);
+    return banyak.length === 1 ? banyak[0] : null;
+  };
   for (const a of [...kerja].sort((x, y) => x.tanggal.localeCompare(y.tanggal) || x.urut - y.urut)) {
     if (!bisaPindah(a) || sudahDicatat(a)) continue;
     const c = cicilanCocok(a);
-    if (!c) continue;
+    if (!c) {
+      const gabung = gabunganCocok(a);
+      if (!gabung) continue;
+      const rr = ringkas.get(a.kunciRek)!;
+      let pertama: TxBaru | null = null;
+      for (const [i, t] of gabung.entries()) {
+        const r = (m.cicilan ?? []).find((x) => x.id === t.rencanaId)!;
+        cicilanTerpakai.set(r.id, new Set([...(cicilanTerpakai.get(r.id) ?? []), t.ke]));
+        rr.baru++;
+        rr.cicilan++;
+        const tx: TxBaru = {
+          kunci: kunciBaru(),
+          type: "expense",
+          amount: t.nominal,
+          category: kat("expense", r.category),
+          merchant: r.nama.slice(0, 100),
+          description: `${keteranganCicilan(r, t.ke)} · tagihan gabungan ${gabung.length} cicilan · ${a.uraian}`.slice(0, 300),
+          transaction_date: a.tanggal,
+          waktu: a.jam,
+          kantong_id: a.kantong!,
+          kantong_tujuan_id: null,
+          induk: null,
+          // Pengenal baris bank hanya di cicilan pertama; yang lain turunannya (indeks unik ref_bank).
+          ref_bank: i === 0 ? a.ref : `${a.ref}#${i + 1}`,
+          ref_bank_tujuan: null,
+          perlu_dilengkapi: false,
+          cicilan_id: r.id,
+          cicilan_ke: t.ke,
+          urut: urutDari(a),
+        };
+        sisip.push(tx);
+        pertama ??= tx;
+      }
+      a.selesai = true;
+      for (const [biaya, induk] of indukBiaya) if (induk === a && pertama) tempelBiaya(biaya, pertama);
+      continue;
+    }
     cicilanTerpakai.set(c.r.id, new Set([...(cicilanTerpakai.get(c.r.id) ?? []), c.ke]));
     const rr = ringkas.get(a.kunciRek)!;
     rr.baru++;

@@ -3,6 +3,7 @@ import { ambilUser, createSupabaseServerClient } from "@/lib/supabase/server";
 import { hasilKirimanUlang, processReceiptImage, toTransactionRow } from "@/lib/receipt";
 import { cariKandidat, dipakaiSebelumAI, dipakaiSesudahAI, GalatLengkapi, sidikGambar, susunUsulan, terapkanLengkapi } from "@/lib/lengkapi-server";
 import { isiDariEkstraksi, jenisBukti, tambahRef } from "@/lib/lengkapi";
+import { penolakanBukti } from "@/lib/extract";
 import { ambilKonteksAI } from "@/lib/kategori-server";
 import { simpanTransaksi } from "@/lib/simpan-transaksi";
 import { cariPindahBukti } from "@/lib/pindah-server";
@@ -88,6 +89,11 @@ export async function POST(req: NextRequest) {
     const kiriman = bacaJson(formData.get("hasil"));
     const result = kiriman ? hasilKirimanUlang(kiriman, konteks) : await processReceiptImage(image, file.type, konteks, catatan);
     const e = result.extracted;
+    // Bukti gagal / bukan transaksi (SPEC-ketepatan-ai B1): tidak disimpan. Hasil yang dikirim balik klien tidak ditolak lagi.
+    if (!kiriman) {
+      const ditolak = penolakanBukti(e);
+      if (ditolak) return NextResponse.json({ error: ditolak.pesan, ditolak: ditolak.kode }, { status: 422 });
+    }
 
     // Pasangan transaksi yang sudah tercatat (§1).
     let duplikatDari: string | null = null;

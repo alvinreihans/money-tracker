@@ -30,7 +30,15 @@ import {
   cocokkanKartu,
   barangKetikan,
   rapikanPaylater,
+  bawaanTercentang,
+  kombinasiCicilan,
+  penyediaBanyakRencana,
+  susunPembayaran,
+  tagihanPenyedia,
+  type Cicilan,
+  type TagihanCicilan,
 } from "../src/lib/pinjaman.ts";
+import { susunBarisPembayaran } from "../src/lib/paylater-gabungan.ts";
 
 // --- Jatuh tempo per bulan ---
 assert.equal(jatuhTempoKe("2026-10-15", 1), "2026-10-15");
@@ -259,5 +267,144 @@ assert.deepEqual(bacaBunga("1,75"), { ok: true, nilai: 1.75 });
 assert.deepEqual(bacaBunga("2.95"), { ok: true, nilai: 2.95 });
 assert.deepEqual(bacaBunga("10"), { ok: true, nilai: 10 });
 for (const salah of ["11", "1,755", "-1", "abc", "1,"]) assert.equal(bacaBunga(salah).ok, false, salah);
+
+// --- Bayar tagihan gabungan (SPEC-paylater-gabungan) ---
+{
+  const rencana = (id: string, nama: string, nominal: number, tenor: number, awal: string, penyedia: string | null = "Shopee PayLater"): Cicilan => ({
+    id, nama, penyedia, category: "shopping", nominal, tenor, jatuh_tempo_awal: awal, kantong_id: null, catatan: null,
+  });
+  const sepatu = rencana("r1", "Sepatu", 100_000, 3, "2026-11-10");
+  const hp = rencana("r2", "HP", 250_000, 2, "2026-11-20");
+  const gopay = rencana("r3", "Headset", 80_000, 2, "2026-11-12", "GoPayLater");
+  const tanpa = rencana("r4", "Buku", 30_000, 2, "2026-11-12", null);
+  const semua = [sepatu, hp, gopay, tanpa];
+  const hariIni = "2026-12-06";
+
+  // Cicilan belum dibayar lintas rencana, satu penyedia, urut jatuh tempo.
+  const daftar = tagihanPenyedia(semua, { r1: [1] }, "SPayLater");
+  assert.deepEqual(daftar.map((t) => `${t.nama}#${t.ke}`), ["HP#1", "Sepatu#2", "HP#2", "Sepatu#3"], "sebutan dibakukan; urut jatuh tempo lintas rencana");
+  assert.deepEqual(daftar.map((t) => t.jatuhTempo), ["2026-11-20", "2026-12-10", "2026-12-20", "2027-01-10"], "jatuh tempo benar");
+  assert.equal(tagihanPenyedia(semua, {}, "GoPayLater").length, 2, "penyedia lain terpisah");
+  assert.equal(tagihanPenyedia(semua, {}, "Kredivo").length, 0);
+
+  // Tombol hanya bila ≥ 2 rencana belum lunas dari penyedia yang sama.
+  const tombol = penyediaBanyakRencana(semua, {}, hariIni);
+  assert.deepEqual(tombol.map((x) => [x.penyedia, x.rencana]), [["Shopee PayLater", 2]], "GoPayLater hanya satu rencana; rencana tanpa penyedia tidak ikut");
+  assert.equal(penyediaBanyakRencana(semua, { r2: [1, 2] }, hariIni).length, 0, "satu rencana lunas: tinggal satu");
+
+  // Tercentang bawaan: menunggak atau ≤ 30 hari ke depan.
+  const di = (hari: string) => bawaanTercentang(tagihanPenyedia(semua, {}, "Shopee PayLater"), hari).map((t) => `${t.nama}#${t.ke}`);
+  assert.deepEqual(di("2026-12-06"), ["Sepatu#1", "HP#1", "Sepatu#2", "HP#2"], "menunggak + dalam 30 hari (cicilan ke-3 Sepatu 10 Jan = 35 hari: tidak)");
+  assert.deepEqual(di("2026-11-01"), ["Sepatu#1", "HP#1"], "belum ada yang menunggak");
+
+  // Kombinasi: jumlah persis, berurutan per rencana.
+  const kandidat = tagihanPenyedia(semua, {}, "Shopee PayLater");
+  const nama = (k: TagihanCicilan[][]) => k.map((c) => c.map((t) => `${t.nama}#${t.ke}`).sort().join("+"));
+  assert.deepEqual(nama(kombinasiCicilan(kandidat, 350_000)), ["HP#1+Sepatu#1"], "satu kombinasi: 250rb + 100rb");
+  assert.deepEqual(nama(kombinasiCicilan(kandidat, 200_000)), ["Sepatu#1+Sepatu#2"], "dua cicilan satu rencana: berurutan, tidak ke-1 + ke-3");
+  assert.deepEqual(nama(kombinasiCicilan(kandidat, 100_000)), ["Sepatu#1"], "satu cicilan juga termasuk (pemanggil menyaring ≥ 2)");
+  assert.deepEqual(kombinasiCicilan(kandidat, 123_456), [], "tidak ada kombinasi");
+  // Ke-3 tanpa ke-2 tidak sah walau jumlahnya cocok: 100rb (ke-3) + 250rb = 350rb hanya sah via ke-1.
+  assert.ok(!nama(kombinasiCicilan(kandidat, 350_000)).includes("HP#1+Sepatu#3"), "Sepatu ke-3 tanpa ke-1 & ke-2 ditolak");
+  // Nominal sama di dua rencana: ambigu (dua kombinasi), pemanggil tidak menebak.
+  const kembar = [rencana("a", "Kopi", 50_000, 2, "2026-11-10"), rencana("b", "Teh", 50_000, 2, "2026-11-10")];
+  assert.equal(kombinasiCicilan(tagihanPenyedia(kembar, {}, "Shopee PayLater"), 50_000).length, 2, "dua rencana nominal sama: dua kombinasi");
+  assert.equal(kombinasiCicilan(tagihanPenyedia(kembar, {}, "Shopee PayLater"), 100_000).filter((c) => c.length === 2).length >= 2, true, "ambigu ditandai banyaknya hasil");
+  // Batas kandidat.
+  const banyak = rencana("z", "Panjang", 10_000, 30, "2026-01-05");
+  assert.ok(kombinasiCicilan(tagihanPenyedia([banyak], {}, "Shopee PayLater"), 10_000 * 13).length === 0, "hanya 12 kandidat terdekat: 13 cicilan tidak terjangkau");
+  assert.equal(kombinasiCicilan(tagihanPenyedia([banyak], {}, "Shopee PayLater"), 10_000 * 12).length, 1, "12 cicilan pertama terjangkau");
+
+  // Susun pembayaran.
+  const pilih = kandidat.filter((t) => ["Sepatu#1", "HP#1"].includes(`${t.nama}#${t.ke}`));
+  const pas = susunPembayaran(pilih, 350_000);
+  assert.deepEqual(pas.ok && [pas.baris.map((b) => b.amount), pas.biaya], [[100_000, 250_000], 0], "total sama: nominal apa adanya (urut jatuh tempo)");
+  const lebih = susunPembayaran(pilih, 352_500);
+  assert.deepEqual(lebih.ok && [lebih.baris.map((b) => b.amount), lebih.biaya], [[100_000, 250_000], 2500], "selisih positif → Biaya admin");
+  const kurang = susunPembayaran(pilih, 300_000);
+  assert.ok(kurang.ok);
+  if (kurang.ok) {
+    assert.equal(kurang.baris.reduce((n, b) => n + b.amount, 0), 300_000, "jumlah tepat sama dengan total");
+    assert.ok(kurang.baris[0].amount < 100_000 && kurang.baris[1].amount < 250_000, "dikecilkan sebanding");
+    assert.equal(kurang.biaya, 0);
+  }
+  assert.equal(susunPembayaran([], 100).ok, false);
+  assert.equal(susunPembayaran(pilih, 0).ok, false);
+  assert.equal(susunPembayaran(pilih, Number.NaN).ok, false);
+  assert.equal(susunPembayaran(pilih, 1).ok, false, "terlalu kecil: satu cicilan jadi 0");
+}
+
+// --- Baris RPC bayar tagihan gabungan (SPEC-paylater-gabungan G2) ---
+{
+  const U = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const KANTONG = U(900);
+  const r = (n: number, nama: string, nominal: number, tenor: number, awal: string, penyedia: string | null = "Shopee PayLater", category = "shopping"): Cicilan => ({
+    id: U(n), nama, penyedia, category, nominal, tenor, jatuh_tempo_awal: awal, kantong_id: null, catatan: null,
+  });
+  const rencana = [r(1, "Sepatu", 100_000, 3, "2026-11-10"), r(2, "HP", 250_000, 2, "2026-11-20", "SPayLater", "gadget"), r(3, "Headset", 80_000, 2, "2026-11-12", "GoPayLater"), r(4, "Buku", 30_000, 2, "2026-11-12", null)];
+  const dasar = {
+    rencana,
+    dibayar: {} as Record<string, number[]>,
+    pilihan: [{ cicilan_id: U(1), cicilan_ke: 1 }, { cicilan_id: U(2), cicilan_ke: 1 }],
+    total: 350_000,
+    kantongId: KANTONG,
+    tanggal: "2026-12-06",
+    waktu: "21:30",
+    kategori: new Set(["shopping", "fees", "other"]),
+    idBaru: () => U(777),
+  };
+  const ok = susunBarisPembayaran(dasar);
+  assert.ok(ok.ok);
+  if (ok.ok) {
+    assert.equal(ok.baris.length, 2, "tanpa selisih: tanpa baris biaya");
+    assert.deepEqual(ok.baris.map((b) => [b.merchant, b.amount, b.cicilan_ke, b.pembayaran_id]), [["Sepatu", 100_000, 1, U(777)], ["HP", 250_000, 1, U(777)]], "satu penanda untuk semua");
+    assert.equal(ok.baris[0].description, "Cicilan 1/3 · Shopee PayLater");
+    assert.equal(ok.baris[1].category, "other", "kategori rencana yang sudah dihapus: Lainnya");
+    assert.equal(ok.baris[0].category, "shopping");
+    assert.deepEqual([ok.penyedia, ok.jumlahCicilan, ok.biaya], ["Shopee PayLater", 2, 0], "penyedia 'SPayLater' dibakukan, sama dengan 'Shopee PayLater'");
+    assert.ok(ok.baris.every((b) => b.kantong_id === KANTONG && b.transaction_date === "2026-12-06" && b.waktu === "21:30"));
+  }
+  // Selisih positif → baris Biaya admin (bukan bagian cicilan).
+  const biaya = susunBarisPembayaran({ ...dasar, total: 352_500 });
+  assert.ok(biaya.ok);
+  if (biaya.ok) {
+    assert.equal(biaya.baris.length, 3);
+    const b = biaya.baris[2];
+    assert.deepEqual([b.amount, b.category, b.cicilan_id, b.cicilan_ke, b.merchant, b.description, b.pembayaran_id], [2500, "fees", null, null, "Shopee PayLater", "Biaya tagihan Shopee PayLater", U(777)]);
+  }
+  assert.equal((susunBarisPembayaran({ ...dasar, total: 352_500, kategori: new Set(["shopping"]) }) as { baris: { category: string }[] }).baris[2].category, "other", "tanpa kategori Biaya admin: Lainnya");
+  // Total lebih kecil: dikecilkan sebanding, jumlah tepat.
+  const kurang = susunBarisPembayaran({ ...dasar, total: 300_000 });
+  assert.ok(kurang.ok && kurang.baris.reduce((n, b) => n + b.amount, 0) === 300_000 && kurang.biaya === 0);
+
+  const tolak = (isi: Partial<typeof dasar> & Record<string, unknown>, pola: RegExp, nama: string) => {
+    const h = susunBarisPembayaran({ ...dasar, ...isi } as never);
+    assert.ok(!h.ok, `${nama}: harus ditolak`);
+    if (!h.ok) assert.match(h.error, pola, nama);
+  };
+  tolak({ pilihan: [] }, /Pilih cicilan/, "kosong");
+  tolak({ pilihan: "ngawur" }, /Pilih cicilan/, "bukan array");
+  tolak({ pilihan: Array.from({ length: 25 }, (_, i) => ({ cicilan_id: U(1), cicilan_ke: i + 1 })) }, /Maksimal 24/, "terlalu banyak");
+  tolak({ kantongId: "abc" }, /kantongnya/, "kantong bukan uuid");
+  tolak({ kantongId: null }, /kantongnya/, "kantong kosong");
+  tolak({ tanggal: "2026-13-40" }, /Tanggal/, "tanggal ngawur");
+  tolak({ tanggal: 20261206 }, /Tanggal/, "tanggal bukan teks");
+  tolak({ total: 0 }, /Nominal/, "total nol");
+  tolak({ total: "abc" }, /Nominal/, "total bukan angka");
+  tolak({ pilihan: [{ cicilan_id: U(1), cicilan_ke: 1 }, { cicilan_id: U(3), cicilan_ke: 1 }] }, /satu penyedia/, "penyedia berbeda");
+  tolak({ pilihan: [{ cicilan_id: U(4), cicilan_ke: 1 }] }, /tidak punya penyedia/, "rencana tanpa penyedia");
+  tolak({ pilihan: [{ cicilan_id: U(99), cicilan_ke: 1 }] }, /nggak ditemukan/, "rencana bukan milik user / tidak ada");
+  tolak({ pilihan: [{ cicilan_id: "bukan-uuid", cicilan_ke: 1 }] }, /nggak ditemukan/, "id bukan uuid");
+  tolak({ pilihan: [{ cicilan_id: U(1), cicilan_ke: 4 }] }, /nggak ada di jadwalnya/, "ke di luar tenor");
+  tolak({ pilihan: [{ cicilan_id: U(1), cicilan_ke: 0 }] }, /nggak ada di jadwalnya/, "ke nol");
+  tolak({ pilihan: [{ cicilan_id: U(1), cicilan_ke: 1.5 }] }, /nggak ditemukan/, "ke pecahan");
+  tolak({ pilihan: [{ cicilan_id: U(1), cicilan_ke: 1 }], dibayar: { [U(1)]: [1] } }, /sudah dibayar/, "sudah dibayar");
+  tolak({ pilihan: [{ cicilan_id: U(1), cicilan_ke: 1 }, { cicilan_id: U(1), cicilan_ke: 1 }] }, /dua kali/, "terpilih dua kali");
+  tolak({ pilihan: [{ cicilan_id: U(1), cicilan_ke: 2 }] }, /berurutan/, "ke-2 tanpa ke-1");
+  tolak({ pilihan: [{ cicilan_id: U(1), cicilan_ke: 1 }, { cicilan_id: U(1), cicilan_ke: 3 }] }, /berurutan/, "ke-1 + ke-3 (lompat)");
+  // Sesudah ke-1 dibayar, ke-2 boleh (awalan dari yang belum dibayar).
+  assert.ok(susunBarisPembayaran({ ...dasar, dibayar: { [U(1)]: [1] }, pilihan: [{ cicilan_id: U(1), cicilan_ke: 2 }], total: 100_000 }).ok);
+  assert.ok(susunBarisPembayaran({ ...dasar, pilihan: [{ cicilan_id: U(1), cicilan_ke: 1 }, { cicilan_id: U(1), cicilan_ke: 2 }], total: 200_000 }).ok, "dua cicilan berurutan satu rencana");
+}
 
 console.log("✓ pinjaman: jatuh tempo, jadwal & status cicilan, arah pindah, ringkasan Lend & Borrow, kartu Beranda, paylater → cicilan, bayar beberapa sekaligus, strategi pelunasan Snowball/Avalanche, isian bunga, pihak kartu kredit, kelebihan bayar kartu, sumber uang tanpa tujuan, jatuh tempo kartu tiap bulan, akibat hapus orang/kartu");

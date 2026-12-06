@@ -5,6 +5,7 @@ import { namaLembaga } from "@/lib/lembaga";
 import { penyediaPaylater } from "@/lib/paylater-nama";
 import { nomorAkhir, simpanPetunjuk, type Petunjuk } from "@/lib/petunjuk";
 import { ambilIngatan } from "@/lib/ingat";
+import { slugDariKamus } from "@/lib/kamus-merchant";
 import { cocokkanKantong, kantongDeposito, type Kantong } from "@/lib/kantong";
 import {
   arahPindah,
@@ -110,6 +111,7 @@ export async function simpanTransaksi(
     usulan_pecah,
     dompet,
     rekening_tujuan,
+    tanggal_tebakan,
     ...row
   } = input;
   const dariAi = "payment_target" in input;
@@ -281,9 +283,22 @@ export async function simpanTransaksi(
   // dibetulkan jadi Laundry tidak lupa lagi). Pinjaman, cicilan, dan belanja
   // yang dipecah dari rincian ketikan kategorinya ditentukan alurnya sendiri.
   const dipecah = Array.isArray(rincian) && rincian.length > 1;
+  let diIngat = false;
   if (dariAi && !p && !row.cicilan_id && !dipecah && (row.type === "expense" || row.type === "income") && row.merchant) {
     const ingat = await ambilIngatan(supabase, String(row.merchant), String(row.type));
     if (ingat) Object.assign(row, ingat);
+    diIngat = Boolean(ingat);
+  }
+  // Kamus awalan merchant (SPEC-ketepatan-ai C1): nama yang jelas kategorinya ("QRIS IDM …" = Indomaret,
+  // ShopeeFood, SPP) menggantikan tebakan AI, kecuali ingatan user sudah menentukan. Hanya bila kategorinya
+  // ada di akun. Ketikan asli ikut dibaca (merchant sering kosong pada "bayar spp anak 500rb").
+  if (dariAi && !p && !row.cicilan_id && !dipecah && row.type === "expense" && !diIngat) {
+    const teks = [row.merchant, row.description, row.source === "text" ? row.raw_ocr_text : null].filter(Boolean).join(" ");
+    const slug = slugDariKamus(teks);
+    if (slug && slug !== row.category) {
+      const { data: ada } = await supabase.from("categories").select("slug").eq("type", "expense").eq("slug", slug).maybeSingle();
+      if (ada) row.category = slug;
+    }
   }
 
   // Begitu user punya kantong, tiap transaksi harus jelas kantongnya — kalau
@@ -345,6 +360,11 @@ export async function simpanTransaksi(
   // Simpan. Catat manual tidak berubah: formnya sendiri adalah cek.
   if (dariAi) {
     if (raguAi) petunjuk.ragu = true;
+    // Tanggal tidak tertera di bukti (SPEC-ketepatan-ai B2): dipakai hari ini, jadi wajib dicek satu per satu.
+    if (tanggal_tebakan === true) {
+      petunjuk.ragu = true;
+      petunjuk.tanggal_tebakan = true;
+    }
     if (daftar.length === 0) petunjuk.tanpa_kantong = true;
     row.status = "needs_review";
   }

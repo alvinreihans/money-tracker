@@ -74,7 +74,7 @@ export async function jalankanUsul(nama: NamaUsul, args: Record<string, unknown>
     // Transaksi merchant itu dicari dengan aturan cocok SPEC-ingat-kategori (bukan ids/saring).
     const merchant = typeof args.merchant === "string" ? args.merchant.trim().slice(0, 200) : "";
     if (!merchant) return usulUbahKategori({ expense: [], income: [] }, args, k);
-    const [expense, income] = await Promise.all([cariSerupa(supabase, merchant, "expense"), cariSerupa(supabase, merchant, "income")]);
+    const [expense, income] = await Promise.all([cariSerupa(supabase, merchant, "expense", { sebutan: true }), cariSerupa(supabase, merchant, "income", { sebutan: true })]);
     return usulUbahKategori({ expense: expense as TxUsulan[], income: income as TxUsulan[] }, args, k);
   }
   if (nama === "usul_selesaikan_draft") {

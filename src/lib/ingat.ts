@@ -32,6 +32,23 @@ export function merchantSama(a: string | null | undefined, b: string | null | un
   return pendek.length >= KATA_MIN && kp.every((k) => kl.has(k));
 }
 
+/** Sebutan minimal 3 huruf: "mi" terlalu longgar untuk "semua merchant yang bernama …". */
+const SEBUTAN_MIN = 3;
+
+/**
+ * Permintaan eksplisit user ("ubah semua merchant MIDI"; SPEC-ketepatan-ai A1):
+ * tiap kata yang disebut harus menjadi awalan salah satu kata nama merchant,
+ * tanpa beda huruf dan tanda baca. Lebih longgar daripada `merchantSama`
+ * (yang untuk ingatan otomatis dan sengaja ketat): "MIDI" cocok dengan
+ * "MIDI KOTA WISATA 2", tidak dengan "AMIDI".
+ */
+export function merchantMengandung(merchant: string | null | undefined, sebutan: string | null | undefined): boolean {
+  const cari = kataMerchant(sebutan);
+  if (cari.join("").length < SEBUTAN_MIN) return false;
+  const kata = kataMerchant(merchant);
+  return cari.every((c) => kata.some((k) => k.startsWith(c)));
+}
+
 export interface BarisIngat {
   merchant: string | null;
   category: string;
@@ -46,6 +63,10 @@ export interface BarisIngat {
  * (`baris` terurut dari yang terbaru). "Lainnya" tidak diingat: tidak memberi
  * informasi, jadi tebakan AI yang spesifik lebih baik. Pembayaran cicilan
  * juga bukan sumber ingatan, sama dengan cariSerupa.
+ *
+ * Yang terbaru menang, juga saat seri: itulah cara koreksi user ("waitenjoy
+ * itu laundry") tidak terlupa. Aturan "seri = tidak diingat" sempat dicoba
+ * (SPEC-ketepatan-ai C2) dan dibatalkan karena membuang koreksi satu-lawan-satu.
  */
 export function ingatKategori(baris: BarisIngat[], merchant: string, type: string): { category: string; kelompok: string | null } | null {
   const t = baris.find((b) => b.type === type && !b.cicilan_id && b.category !== LAINNYA && merchantSama(b.merchant, merchant));
@@ -88,14 +109,15 @@ const BATAS_SERUPA = 2000;
 
 /**
  * Transaksi lain dari merchant yang sama (jenis sama), untuk ditawarkan ikut
- * dibetulkan. Bagian pecahan, ikutan, dan cicilan tidak ikut: kategorinya
+ * dibetulkan. `sebutan`: nama disebut user sebagian ("MIDI"; SPEC-ketepatan-ai A1),
+ * jadi nama yang diawali sebutan itu ikut. Bagian pecahan, ikutan, dan cicilan tidak ikut: kategorinya
  * sengaja berbeda atau ditentukan rencananya.
  */
 export async function cariSerupa(
   supabase: SupabaseClient,
   merchant: string,
   type: string,
-  opsi: { kecuali?: string | null; bukan?: string | null } = {},
+  opsi: { kecuali?: string | null; bukan?: string | null; sebutan?: boolean } = {},
 ): Promise<BarisSerupa[]> {
   const { data } = await supabase
     .from("transactions")
@@ -107,5 +129,5 @@ export async function cariSerupa(
     .is("cicilan_id", null)
     .order("transaction_date", { ascending: false })
     .limit(BATAS_SERUPA);
-  return ((data ?? []) as BarisSerupa[]).filter((b) => b.id !== opsi.kecuali && b.category !== opsi.bukan && merchantSama(b.merchant, merchant));
+  return ((data ?? []) as BarisSerupa[]).filter((b) => b.id !== opsi.kecuali && b.category !== opsi.bukan && (merchantSama(b.merchant, merchant) || (opsi.sebutan === true && merchantMengandung(b.merchant, merchant))));
 }

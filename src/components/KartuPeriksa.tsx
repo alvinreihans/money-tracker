@@ -75,7 +75,9 @@ export default function KartuPeriksa({
   const kelompok = tx.type === "expense" ? ((tx.kelompok ?? tx.kelompok_efektif) as Kelompok | null) : null;
   const biaya = ikutan.find((x) => x.type === "expense");
   const cashback = ikutan.find((x) => x.type === "income");
-  const ragu = bacaPetunjuk(tx.bukti_transfer).ragu;
+  const petunjuk = bacaPetunjuk(tx.bukti_transfer);
+  const ragu = petunjuk.ragu;
+  const tanggalTebakan = petunjuk.tanggal_tebakan === true;
   const tanda = tx.type === "expense" ? "−" : tx.type === "income" ? "+" : "";
   const rincian: [string, string | null | undefined][] = [
     ["Jenis", JENIS[tx.type]],
@@ -118,7 +120,11 @@ export default function KartuPeriksa({
             </div>
           ))}
       </dl>
-      {ragu && <p className={s.peringatan} style={{ margin: "8px 0 0", fontSize: 14 }}>Hasil bacanya kurang yakin. Cek nominal & tanggalnya ya.</p>}
+      {ragu && (
+        <p className={s.peringatan} style={{ margin: "8px 0 0", fontSize: 14 }}>
+          {tanggalTebakan ? "Tanggal & jam tidak tertera di bukti, dipakai hari ini. Cek dulu ya." : "Hasil bacanya kurang yakin. Cek nominal & tanggalnya ya."}
+        </p>
+      )}
       {catatan && <p className={s.redup} style={{ margin: "8px 0 0", fontSize: 14 }}>{catatan}</p>}
       <div className={s.aksiPeriksa}>
         <button ref={simpanRef} type="button" className={`${s.tombol} ${s.tombolPenuh}`} disabled={sibuk} onClick={onSimpan}>

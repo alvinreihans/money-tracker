@@ -99,6 +99,8 @@ Skema:
     struk,
     `
   "document_type": "receipt" | "payment_proof",
+  "status_bukti": "berhasil" | "gagal" | "bukan_transaksi",
+  "tanggal_terbaca": boolean,
   "sumber_dana": string | null,
   "dompet": string | null,
   "voucher": number | null,
@@ -116,7 +118,11 @@ Skema:
 Aturan:
 - amount: nilai KEWAJIBAN transaksi, dalam angka murni Rupiah tanpa simbol
   maupun pemisah ribuan.
-  Pahami singkatan: "10k"/"10rb"/"10ribu" = 10000, "1,5jt"/"1.5juta" = 1500000.${hanya(
+  Pahami singkatan: "10k"/"10rb"/"10ribu" = 10000, "1,5jt"/"1.5juta" = 1500000.
+  Nominal pada NAMA PRODUK ("Token PLN 100.000", "Telkomsel 10.000", "Paket 5 GB") bukan amount
+  bila ada angka total pembayaran lain ("Total Pembayaran", "Total Bayar", atau angka yang disebut
+  terpisah sesudah nama produk: "Token PLN 100.000 100990" -> 100990): amount = total yang dibayar,
+  termasuk biaya admin yang tertera.${hanya(
     struk,
     `
 
@@ -150,7 +156,10 @@ Aturan:
   "expense" bila uang KELUAR untuk membeli, membayar, atau memberi ke orang lain (default).
   "transfer" HANYA untuk memindahkan uang antar rekening/dompet milik sendiri:
   topup e-wallet ("topup gopay 100rb dari bca"), tarik tunai, atau "pindahin
-  500rb dari bca ke seabank". Transfer ke orang lain atau bayar tagihan tetap
+  500rb dari bca ke seabank". E-wallet yang DIISI ("isi saldo", "top up", "topup" + nama e-wallet)
+  selalu payment_target; bank sesudah "dari", "via", "Bank Transfer -", atau "Sumber" selalu
+  payment_method: "Isi Saldo Bank Transfer - Bank BRI 7000000 shopeepay" -> payment_method "BRI",
+  payment_target "ShopeePay" (BUKAN sebaliknya). Transfer ke orang lain atau bayar tagihan tetap
   "expense".${hanya(
     struk,
     `
@@ -286,6 +295,14 @@ ${daftarPrompt(kategori, "income")}
   Membayar tagihan/cicilan paylater = field cicilan, bukan paylater.${hanya(
     struk,
     `
+- status_bukti: "gagal" bila bukti menyatakan transaksinya gagal/dibatalkan/kedaluwarsa/belum berhasil
+  atau dananya dikembalikan ("Transaksimu gagal", "Dana Telah Dikembalikan", "Dibatalkan", "Kedaluwarsa",
+  "berakhir pada"). "bukan_transaksi" bila gambar BUKAN bukti transaksi: halaman promo/banner/undangan
+  ("Klaim bonus", "Saldo Kaget"), daftar riwayat banyak transaksi, layar saldo atau login, atau tidak ada
+  nominal yang dibayar/diterima. Selain itu "berhasil". Untuk "gagal"/"bukan_transaksi" isi amount 0.
+- tanggal_terbaca: true HANYA bila tanggal transaksi TERTERA di gambar ("Waktu Selesai 22-10-2026",
+  "07 Nov 2026"). Bila tidak terlihat (halaman terpotong, hanya jam, atau tanpa tanggal), false, dan
+  transaction_date = hari ini. Jangan menebak tanggal dari tahun/hari lain.
 - document_type: "payment_proof" bila ini tangkapan layar bukti bayar dari
   aplikasi (ShopeePay/GoPay/OVO/DANA/QRIS/m-banking), "receipt" bila ini struk
   kertas dari mesin kasir. Dipakai untuk mencegah transaksi tercatat dua kali
@@ -474,6 +491,8 @@ export function normalize(parsed: Partial<ExtractedReceipt>, kategori: Kategori[
           sumber_dana: teksAtauNull(parsed.sumber_dana, 40),
           dompet: teksAtauNull(parsed.dompet, 40),
           voucher,
+          status_bukti: parsed.status_bukti === "gagal" || parsed.status_bukti === "bukan_transaksi" ? parsed.status_bukti : "berhasil",
+          tanggal_terbaca: parsed.tanggal_terbaca === false ? false : true,
           // Pengenal: huruf & angka saja, supaya "ZZ01-234-5678ABCD" = nama berkas "ZZ01-2345678ABCD".
           ref_bukti: teksAtauNull(parsed.ref_bukti, 120)?.replace(/[^0-9A-Za-z]/g, "").toUpperCase().slice(0, 60) || null,
           rekening_tujuan: rekeningTujuan(teksAtauNull(parsed.rekening_tujuan, 40)),
@@ -553,6 +572,26 @@ export function tenorDariTeks(teks: string): number | null {
 }
 
 /** Baris iklan/promo di struk & bukti bayar ("Cashback Saldo s.d Rp100.000", "Download Aplikasi"). */
+/**
+ * Pengaman kode untuk jalur OCR (tanpa gambar): teks bukti yang menyatakan
+ * transaksinya gagal/dibatalkan/kedaluwarsa (SPEC-ketepatan-ai B1).
+ */
+export function teksBuktiGagal(teks: string): boolean {
+  return /transaksi(?:mu)? (?:telah |sudah )?gagal|pembayaran (?:telah |sudah )?gagal|dana (?:telah |sudah )?dikembalikan|(?:telah|sudah) (?:dibatalkan|kedaluwarsa)|berakhir pada \d/i.test(teks);
+}
+
+export interface PenolakanBukti {
+  kode: "gagal" | "bukan_transaksi";
+  pesan: string;
+}
+
+/** Bukti yang tidak boleh dicatat sama sekali (SPEC-ketepatan-ai B1); null = boleh lanjut. */
+export function penolakanBukti(e: Pick<ExtractedReceipt, "status_bukti"> | null | undefined): PenolakanBukti | null {
+  if (e?.status_bukti === "gagal") return { kode: "gagal", pesan: "Transaksi di bukti ini gagal dan dananya dikembalikan, jadi tidak dicatat." };
+  if (e?.status_bukti === "bukan_transaksi") return { kode: "bukan_transaksi", pesan: "Gambar ini bukan bukti transaksi, jadi tidak dicatat." };
+  return null;
+}
+
 const BARIS_PROMO = /\bs\.?\s?d\b|s\/d|\bhingga\b|\bup to\b|\bmaks|\bpromo|\bvoucher|\bdownload|\bunduh/i;
 
 /**
@@ -635,6 +674,8 @@ const geminiSchema: GenerationConfig["responseSchema"] = {
       },
     },
     document_type: { type: SchemaType.STRING, format: "enum", enum: ["receipt", "payment_proof"] },
+    status_bukti: { type: SchemaType.STRING, format: "enum", enum: ["berhasil", "gagal", "bukan_transaksi"] },
+    tanggal_terbaca: { type: SchemaType.BOOLEAN },
     sumber_dana: { type: SchemaType.STRING, nullable: true },
     dompet: { type: SchemaType.STRING, nullable: true },
     voucher: { type: SchemaType.NUMBER, nullable: true },
