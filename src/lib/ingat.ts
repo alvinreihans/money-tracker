@@ -20,16 +20,33 @@ const KATA_MIN = 5;
 
 const kataMerchant = (nama: string | null | undefined) => (nama ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-export function merchantSama(a: string | null | undefined, b: string | null | undefined): boolean {
-  const x = kunciMerchant(a);
-  const y = kunciMerchant(b);
-  if (!x || !y) return false;
+/**
+ * Salah baca OCR yang umum pada nama merchant: huruf O/I/l tertukar dengan angka 0/1 ("WAITENJOY.COM ROI"
+ * tersimpan "RO1" atau "R01"). Dilipat ke satu bentuk hanya untuk membandingkan (SPEC-ketepatan-ai C3).
+ */
+export const lipatOcr = (kunci: string) => kunci.replace(/0/g, "o").replace(/[1l]/g, "i");
+
+function cocokKunci(x: string, y: string, kataA: string[], kataB: string[]): boolean {
   if (x === y) return true;
   const [pendek, panjang] = x.length <= y.length ? [x, y] : [y, x];
   if (pendek.length >= AWALAN_MIN && panjang.startsWith(pendek)) return true;
   // Semua kata nama yang lebih pendek ada di nama yang lain.
-  const [kp, kl] = x.length <= y.length ? [kataMerchant(a), new Set(kataMerchant(b))] : [kataMerchant(b), new Set(kataMerchant(a))];
+  const [kp, kl] = x.length <= y.length ? [kataA, new Set(kataB)] : [kataB, new Set(kataA)];
   return pendek.length >= KATA_MIN && kp.every((k) => kl.has(k));
+}
+
+export function merchantSama(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = kunciMerchant(a);
+  const y = kunciMerchant(b);
+  if (!x || !y) return false;
+  const kataA = kataMerchant(a);
+  const kataB = kataMerchant(b);
+  if (cocokKunci(x, y, kataA, kataB)) return true;
+  // Pencocokan biasa gagal: coba lagi dengan nama yang dilipat untuk salah baca OCR (hanya bila ada yang berubah).
+  const xo = lipatOcr(x);
+  const yo = lipatOcr(y);
+  if (xo === x && yo === y) return false;
+  return cocokKunci(xo, yo, kataA.map(lipatOcr), kataB.map(lipatOcr));
 }
 
 /** Sebutan minimal 3 huruf: "mi" terlalu longgar untuk "semua merchant yang bernama …". */
@@ -81,7 +98,7 @@ export function ingatKategori(baris: BarisIngat[], merchant: string, type: strin
  */
 export function ingatKategoriDetail(baris: BarisIngat[], merchant: string, type: string): { category: string; kelompok: string | null; persis: boolean } | null {
   const t = baris.find((b) => b.type === type && !b.cicilan_id && b.category !== LAINNYA && merchantSama(b.merchant, merchant));
-  return t ? { category: t.category, kelompok: t.kelompok ?? null, persis: kunciMerchant(t.merchant) === kunciMerchant(merchant) } : null;
+  return t ? { category: t.category, kelompok: t.kelompok ?? null, persis: lipatOcr(kunciMerchant(t.merchant)) === lipatOcr(kunciMerchant(merchant)) } : null;
 }
 
 // ponytail: 300 transaksi terakhir dalam setahun; naikkan atau pindahkan ke indeks bila merchant lama terlupa.

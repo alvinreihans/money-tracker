@@ -1,6 +1,6 @@
 import { fmtIDR, geserHari } from "@/lib/format";
 import { kantongDeposito, normal } from "@/lib/kantong";
-import { bakukanPaylater } from "@/lib/paylater-nama";
+import { bakukanPaylater, penyediaPaylater } from "@/lib/paylater-nama";
 
 /**
  * Lend & Borrow dan cicilan (docs/specs/SPEC-lend-borrow.md). Fungsi murni — diuji di
@@ -326,6 +326,57 @@ export function barangKetikan(teks: string): string | null {
 export function rapikanPaylater<E extends { paylater: InfoPaylater | null; merchant: string | null; description: string | null }>(e: E, teks: string): E {
   if (!e.paylater || e.merchant || (e.description && normal(e.description) !== normal(teks))) return e;
   return { ...e, description: barangKetikan(teks) };
+}
+
+/** Petunjuk bahwa ketikan memang bicara soal paylater/cicilan (nama penyedia, "paylater", "cicil", "angsur", "tenor", "3x"). */
+const petunjukPaylater = (teks: string) => Boolean(penyediaPaylater(teks)) || /pay\s*later|cicil|angsur|tenor|\b\d{1,2}\s?x\b/i.test(teks);
+
+/**
+ * Pengaman halusinasi (SPEC-ketepatan-ai B5): model kadang mengarang paylater/cicilan atau menulis nama paylater
+ * sebagai merchant padahal ketikannya tidak menyebutnya sama sekali ("JUS ANTARA ESB - QRIS 16500 shopeepay" →
+ * merchant "Shopee PayLater" + pertanyaan cicilan). Hanya untuk teks ketikan: tanpa petunjuk paylater di ketikan,
+ * `paylater` dan `cicilan` dibuang, dan `merchant`/`payment_method` yang berupa nama paylater dikosongkan.
+ */
+export function saringHalusinasiPaylater<E extends { paylater: InfoPaylater | null; cicilan: string | null; merchant: string | null; payment_method: string | null }>(e: E, teks: string): E {
+  if (petunjukPaylater(teks)) return e;
+  const namaPaylater = (x: string | null) => Boolean(penyediaPaylater(x));
+  if (!e.paylater && !e.cicilan && !namaPaylater(e.merchant) && !namaPaylater(e.payment_method)) return e;
+  return {
+    ...e,
+    paylater: null,
+    cicilan: null,
+    merchant: namaPaylater(e.merchant) ? null : e.merchant,
+    payment_method: namaPaylater(e.payment_method) ? null : e.payment_method,
+  };
+}
+
+const KATA_BAYAR = /\b(bayar|bayarin|membayar|lunasi|melunasi|pelunasan|tagihan)\b/i;
+/** Yang disebut sesudah "dari/pakai/pake/via/lewat/dengan": sumber uang. */
+const SESUDAH_SUMBER = /\b(?:dari|pakai|pake|via|lewat|dengan|dgn)\s+([^,.;]+)/gi;
+
+/**
+ * Bayar tagihan paylater (SPEC-ketepatan-ai B6): model kadang mengisi `payment_method` dengan nama paylater itu
+ * sendiri ("bayar spaylater 150rb dari seabank" → "Shopee PayLater") dan melewatkan `cicilan`, sehingga uangnya
+ * seolah keluar dari kantong PayLater dan pertanyaan cicilan tidak muncul. Hanya untuk ketikan yang jelas MEMBAYAR
+ * tagihan paylater (kata bayar/lunasi/tagihan + nama penyedia, tanpa hasil `paylater` belanja): `cicilan` diisi nama
+ * penyedia bila kosong, dan `payment_method` berupa nama paylater diganti kantong yang disebut sesudah "dari/pakai/…"
+ * (bila ada di daftar kantong user) atau dikosongkan supaya aplikasi bertanya. Ketikan yang memakai paylater sebagai
+ * sumber ("bayar listrik 100rb pakai spaylater") adalah belanja, tidak disentuh.
+ */
+export function perbaikiBayarPaylater<E extends { paylater: InfoPaylater | null; cicilan: string | null; payment_method: string | null }>(e: E, teks: string, kantong: string[] = []): E {
+  const penyedia = penyediaPaylater(teks);
+  if (!penyedia || e.paylater || !KATA_BAYAR.test(teks)) return e;
+  const sumber = [...teks.matchAll(SESUDAH_SUMBER)].map((m) => m[1].trim());
+  if (sumber.some((s) => penyediaPaylater(s.slice(0, 30)))) return e;
+  const cicilan = e.cicilan ?? penyedia;
+  let payment_method = e.payment_method;
+  if (penyediaPaylater(payment_method)) {
+    const ketemu = kantong
+      .filter((n) => normal(n) && !penyediaPaylater(n) && sumber.some((s) => normal(s).includes(normal(n))))
+      .sort((a, b) => b.length - a.length)[0];
+    payment_method = ketemu ?? null;
+  }
+  return cicilan === e.cicilan && payment_method === e.payment_method ? e : { ...e, cicilan, payment_method };
 }
 
 /** Keterangan transaksi pembayaran cicilan: "Cicilan 2/3 · Shopee PayLater". */

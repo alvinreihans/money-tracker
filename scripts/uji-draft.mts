@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { processReceiptText, type AiTeks } from "../src/lib/receipt.ts";
 import { isoLokal } from "../src/lib/format.ts";
+import { KATEGORI_BAWAAN } from "../src/lib/kategori.ts";
 import { apakahKoreksi, bacaNominal, bacaTenor, kalimatBelumAda, kalimatKartu, kalimatTanya, kantongDariJawaban, mauHapus, pertanyaanDraft, tanggalHapusDraft } from "../src/lib/draft.ts";
 import { bacaPetunjuk, bankRekening, namaKantongBaru, nomorAkhir, simpanPetunjuk, usulanKantongBaru } from "../src/lib/petunjuk.ts";
 import { normalize, tokoAgen } from "../src/lib/extract.ts";
@@ -131,6 +132,24 @@ const ai = (groq: number | Error, gemini: number | Error) => {
   const { a } = ai(new Error("429"), new Error("503"));
   const r = await processReceiptText("kopi", undefined, a);
   assert.deepEqual([r.status, r.source], ["needs_review", "none"], "semua galat: draft kosong");
+}
+
+// ---- SPEC-ketepatan-ai B6 lewat processReceiptText: sumber uang bayar tagihan paylater (Groq keliru, Gemini benar).
+{
+  const dasar = { amount: 150_000, type: "expense", merchant: null, category: "bills", transaction_date: isoLokal(new Date()), time: null, time_hint: null, description: null, payment_target: null, fee: null, cashback: null, pinjaman: null, paylater: null, document_type: "receipt" };
+  const konteks = { kategori: KATEGORI_BAWAAN, kantong: ["SeaBank", "BRI"] };
+  const groqKeliru = { ...dasar, payment_method: "Shopee PayLater", cicilan: null } as Awaited<ReturnType<AiTeks["gemini"]>>;
+  const a: AiTeks = { groq: async () => ({ extracted: groqKeliru, model: "uji" }), gemini: async () => groqKeliru };
+  const r = await processReceiptText("bayar spaylater 150rb dari seabank", konteks, a);
+  assert.deepEqual([r.extracted?.payment_method, r.extracted?.cicilan, r.status], ["SeaBank", "Shopee PayLater", "confirmed"], "Groq keliru dibetulkan");
+  // Jalur Gemini (Groq galat): perbaikan yang sama.
+  const g: AiTeks = { groq: async () => Promise.reject(new Error("429")), gemini: async () => groqKeliru };
+  const rg = await processReceiptText("bayar spaylater 150rb dari seabank", konteks, g);
+  assert.deepEqual([rg.source, rg.extracted?.payment_method, rg.extracted?.cicilan], ["gemini_text", "SeaBank", "Shopee PayLater"], "jalur Gemini ikut dibetulkan");
+  // Belanja paylater bertenor tidak disentuh.
+  const belanja = { ...dasar, amount: 300_000, category: "shopping", payment_method: null, cicilan: null, paylater: { penyedia: "Shopee PayLater", tenor: 3, per_cicilan: null, jatuh_tempo: null } } as Awaited<ReturnType<AiTeks["gemini"]>>;
+  const rb = await processReceiptText("beli sepatu 300rb spaylater 3x", konteks, { groq: async () => ({ extracted: belanja, model: "uji" }), gemini: async () => belanja });
+  assert.deepEqual([rb.extracted?.paylater?.tenor, rb.extracted?.cicilan, rb.extracted?.payment_method], [3, null, null], "belanja bertenor tidak berubah");
 }
 
 // ---- SPEC-kantong-sendiri: petunjuk kantong, "+ Buat kantong", kalimat (data BUATAN).
