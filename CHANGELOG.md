@@ -24,7 +24,7 @@ docs/specs/SPEC-catat-tuntas.md (fase 1 & 2 selesai di 2.4.0, fase 3 di 2.5.0, f
 ### Ditambah
 - **Bayar tagihan PayLater sekaligus** (SPEC-paylater-gabungan, tahap 1). Kalau satu penyedia (mis. Shopee PayLater) punya dua rencana cicilan atau lebih, Utang & Piutang menampilkan **Bayar tagihan Shopee PayLater**: centang cicilan lintas rencana (yang menunggak dan jatuh tempo ≤ 30 hari tercentang), isi total, pilih kantong, bayar sekali. Selisih di atas jumlah cicilan dicatat sebagai Biaya admin. Semuanya tersimpan atomik dan bisa **diurungkan sekaligus**. Cicilan tiap rencana tetap dibayar berurutan.
 - **Impor rekening koran mengenali tagihan gabungan.** Satu baris bayar SPayLater yang jumlahnya sama dengan beberapa cicilan (lintas rencana) kini menautkan semua cicilan itu bila kombinasinya tunggal, bukan lagi jatuh ke "pindah kantong" dengan cicilan yang tetap tampil belum dibayar. Impor ulang tidak menggandakan.
-- Perlu menjalankan migrasi `20261206000000_paylater_gabungan.sql` (`npm run db:migrate`) sebelum fitur ini dipakai di produksi.
+- Perlu menjalankan migrasi `20261206000000_paylater_gabungan.sql` dan `20261206000001_urungkan_pembayaran_kode.sql` (`npm run db:migrate`) sebelum fitur ini dipakai di produksi. Skrip uji baru `npm run uji:paylater` menguji RPC-nya di database sungguhan dengan akun sementara.
 
 ### Diperbaiki
 - `tanggalSah` tidak lagi melempar galat untuk tanggal yang mustahil seperti "2026-13-40" (kini dianggap tidak sah).

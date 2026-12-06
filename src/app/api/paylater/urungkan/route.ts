@@ -22,7 +22,8 @@ export async function POST(req: NextRequest) {
   const { data, error } = await (await createSupabaseServerClient()).rpc("urungkan_pembayaran", { p_id: id, p_sejak: pada });
   if (error) {
     if (error.code === "P0002") return NextResponse.json({ error: "Pembayarannya sudah tidak ada." }, { status: 404 });
-    if (error.code === "40001") return NextResponse.json({ error: "Transaksinya sudah berubah, jadi nggak bisa diurungkan lagi." }, { status: 409 });
+    // 22023 = "sudah berubah" (bukan 40001: kode itu dicoba ulang oleh lapisan database sampai habis waktu).
+    if (error.code === "22023") return NextResponse.json({ error: "Transaksinya sudah berubah, jadi nggak bisa diurungkan lagi." }, { status: 409 });
     return NextResponse.json({ error: dbErrorMessage(error) }, { status: 400 });
   }
   return NextResponse.json({ dihapus: Number(data ?? 0) });

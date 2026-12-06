@@ -1,6 +1,6 @@
 # Spec: Bayar tagihan PayLater gabungan (beberapa cicilan sekaligus)
 
-Status: **tahap 1 (G1–G4) diterapkan di kode; migrasi belum dijalankan dan RPC belum diuji di database** · K1–K5 disetujui user 6 Desember 2026 · branch `fix/ketepatan-ai` (bersama [SPEC-ketepatan-ai](SPEC-ketepatan-ai.md)) · lanjutan [SPEC-paylater](SPEC-paylater.md) dan [SPEC-kantong-sendiri](SPEC-kantong-sendiri.md) (D-2, D-3, D-4) · menyentuh [SPEC-impor-rekening](SPEC-impor-rekening.md)
+Status: **tahap 1 (G1–G4) diterapkan; migrasi dijalankan dan RPC diuji di database (`uji:paylater`, 35/35); layar belum dilihat di browser dan E2E belum ditulis** · K1–K5 disetujui user 6 Desember 2026 · branch `fix/ketepatan-ai` (bersama [SPEC-ketepatan-ai](SPEC-ketepatan-ai.md)) · lanjutan [SPEC-paylater](SPEC-paylater.md) dan [SPEC-kantong-sendiri](SPEC-kantong-sendiri.md) (D-2, D-3, D-4) · menyentuh [SPEC-impor-rekening](SPEC-impor-rekening.md)
 
 ## Masalah
 
@@ -83,14 +83,15 @@ Tidak berubah: cicilan yang dibayar tidak diingatkan lagi (dihitung dari `cicila
 5. **Selisih negatif dibagi sebanding** (bukan rata) agar rencana bernominal berbeda tetap proporsional; sisa pembulatan di cicilan terakhir.
 6. RPC menerima baris yang sudah disusun aplikasi (`susunBarisPembayaran`), jadi aturan bisnisnya ada di TypeScript yang teruji, dan SQL-nya tinggal menulis atomik serta memeriksa kepemilikan dan cicilan yang sudah dibayar.
 7. Bug lama ikut diperbaiki: `tanggalSah("2026-13-40")` melempar `RangeError` (sekarang `false`), karena rute baru menerima tanggal dari klien.
+8. **Kode galat `22023`, bukan `40001`, untuk "baris sudah diubah"** di `urungkan_pembayaran`. `40001` (`serialization_failure`) dicoba ulang oleh lapisan di depan database sampai habis waktu ("upstream request timeout"), jadi penolakannya menggantung; ditemukan oleh `uji:paylater` di database sungguhan dan diperbaiki lewat migrasi lanjutan `20261206000001_urungkan_pembayaran_kode.sql` (migrasi pertama sudah diterapkan, jadi tidak diedit). Rute `/api/paylater/urungkan` memetakan `22023` ke 409.
 
 ## Pengujian
 
 **Sudah dijalankan (lulus):** `uji:pinjaman` (pengelompokan penyedia, tercentang bawaan, `kombinasiCicilan` termasuk aturan berurutan, batas 12 kandidat, ambigu; `susunPembayaran` untuk total pas/lebih/kurang/ditolak; `susunBarisPembayaran` untuk semua jalur penolakan); `uji:rekening` blok D-3b (kombinasi tunggal → N cicilan dengan `ref_bank` turunan, impor ulang tidak menggandakan, ambigu, bentrok dengan cicilan tunggal, dua cicilan satu rencana, jumlah tidak cocok; diperiksa dengan uji mutasi); `uji:ketepatan` (`tanggalSah`); semua `uji:*`, `tsc`, `eslint`. Sintaks migrasi diperiksa dengan parser PostgreSQL asli (`libpg-query`): SQL dan badan PL/pgSQL valid.
 
-**Belum dijalankan (butuh database/akun):**
-- Migrasi `20261206000000_paylater_gabungan.sql` belum dijalankan (`npm run db:migrate`) dan perilaku RPC (atomik, menolak cicilan yang sudah dibayar, bukan milik user, urungkan menolak baris yang sudah diubah) belum diuji di database.
-- `uji:isolasi` belum ditambah untuk dua RPC baru (butuh `.env.local`).
+**Diuji di database sungguhan (`npm run uji:paylater`, skrip baru, dua akun sementara yang dihapus di akhir; 35/35 lulus):** `simpan_pembayaran_gabungan` (tiga baris tersimpan dengan penanda sama, nominal dan nomor cicilan benar, saldo kantong turun sebesar total, merchant dan keterangan terenkripsi tetap terbaca); penolakan (cicilan sudah dibayar `23505`, nominal 0, daftar kosong, bukan array, lebih dari 60 baris, penanda berbeda/kosong, `cicilan_ke` 0, rencana tidak ada) dan **atomik** (cicilan sah di baris pertama ikut batal; tidak ada baris yang bocor); isolasi (akun lain dan anon tidak bisa membayar rencana atau mencatat ke kantong akun A, tidak melihat atau mengurungkan pembayaran A; pembayaran A utuh); `urungkan_pembayaran` (menolak bila baris sudah diubah, menghapus semua baris bila tidak, saldo kembali, dua kali ditolak, cicilan bisa dibayar lagi); dan regresi view dan trigger tulis `transactions` yang ditulis ulang (insert, ubah, hapus biasa, rujukan ke akun lain tetap ditolak). `uji:isolasi` dijalankan: 186 cek lulus, 1 gagal (`saldo_sementara`, tidak terkait migrasi ini; hak UPDATE pada kolom itu ada di database tanpa migrasi yang memberinya).
+
+**Belum dilakukan:**
 - E2E `e2e/paylater-gabungan.mjs` belum ditulis (butuh dev server dan Supabase).
 - Layar "Bayar tagihan" belum dilihat di browser.
 
@@ -103,4 +104,4 @@ Tidak berubah: cicilan yang dibayar tidak diingatkan lagi (dihitung dari `cicila
 
 - **Tahap 2:** G5 (pilihan "Beberapa sekaligus" di pertanyaan "Cicilan yang mana?" pada Catat dan Tanya AI), K4 (melunasi sebagian saldo kantong utang paylater di lembar yang sama), dan kartu "Pilih cicilan yang dibayar" di pratinjau impor untuk kombinasi ambigu/nol (sekarang jatuh ke pindah kantong ke kantong utang).
 - `pembayaran_id` pada baris hasil impor (butuh menulis ulang RPC `impor_rekening`, sebaiknya dengan database uji).
-- Verifikasi di database dan E2E (lihat Pengujian).
+- E2E dan pemeriksaan layar di browser (lihat Pengujian).
