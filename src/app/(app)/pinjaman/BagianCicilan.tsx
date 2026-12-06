@@ -3,16 +3,31 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Banknote, CalendarClock, CalendarDays, Check, ListChecks, NotebookPen, Package, Percent, Shapes, Store, Trash2, Wallet } from "lucide-react";
-import { useKategori } from "@/components/Catat";
+import { useCatat, useKategori } from "@/components/Catat";
 import { tandaKategori } from "@/components/kategori";
-import { Field, GalatForm, InputNominal, Konfirmasi, Lembar, Pesan, Pilih, Segmen, Spinner, useGalat } from "@/components/oneui";
+import { BarisPilih, Field, GalatForm, InputNominal, Konfirmasi, Lembar, Pesan, Pilih, Segmen, Spinner, useGalat } from "@/components/oneui";
 import s from "@/components/ui.module.css";
 import { dbErrorMessage } from "@/lib/errors";
 import { fmtIDR, fmtTanggal, fmtTanggalPendek, isianNominal, isoLokal } from "@/lib/format";
 import { emojiKantong, type Kantong } from "@/lib/kantong";
 import { labelKantong } from "@/lib/simpanan";
 import { kategoriJenis, LAINNYA } from "@/lib/kategori";
-import { bacaBunga, bagiRata, jadwalCicilan, kantongSumber, keteranganCicilan, statusCicilan, type Angsuran, type Cicilan } from "@/lib/pinjaman";
+import {
+  bacaBunga,
+  bagiRata,
+  bawaanTercentang,
+  jadwalCicilan,
+  kantongSumber,
+  keteranganCicilan,
+  kunciTagihan,
+  penyediaBanyakRencana,
+  statusCicilan,
+  susunPembayaran,
+  tagihanPenyedia,
+  type Angsuran,
+  type Cicilan,
+  type TagihanCicilan,
+} from "@/lib/pinjaman";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { AturBunga, type SasaranBunga } from "./BagianStrategi";
 
@@ -47,6 +62,8 @@ export default function BagianCicilan({
   const [aksi, setAksi] = useState<Cicilan | null>(null);
   // Bayar: rencananya & berapa cicilan sekaligus yang dipilih di awal.
   const [bayar, setBayar] = useState<{ rencana: Cicilan; jumlah: number } | null>(null);
+  // Bayar tagihan gabungan (SPEC-paylater-gabungan): nama penyedia yang sedang dibayar.
+  const [gabung, setGabung] = useState<string | null>(null);
   const [jadwal, setJadwal] = useState<Cicilan | null>(null);
   const [hapus, setHapus] = useState<Cicilan | null>(null);
   const [bunga, setBunga] = useState<SasaranBunga | null>(null);
@@ -96,6 +113,21 @@ export default function BagianCicilan({
           <h2 className={s.subheader}>
             Cicilan · sisa {fmtIDR(aktif.reduce((t, c) => t + statusCicilan(c, dibayar[c.id] ?? [], hariIni).sisaNominal, 0))}
           </h2>
+          {penyediaBanyakRencana(cicilan, dibayar, hariIni).map((g) => (
+            <div key={g.penyedia} className={s.blok}>
+              <button type="button" className={`${s.baris} ${s.tekan}`} onClick={() => setGabung(g.penyedia)}>
+                <span className={s.barisIkon} style={{ background: "color-mix(in srgb, #3e91ff 18%, transparent)", color: "#3e91ff" }} aria-hidden>
+                  <Banknote size={20} />
+                </span>
+                <span className={s.barisTeks}>
+                  <span className={s.barisJudul}>Bayar tagihan {g.penyedia}</span>
+                  <span className={s.redup}>
+                    {g.rencana} rencana · {g.jatuhTempo > 0 ? `${fmtIDR(g.jatuhTempo)} jatuh tempo ≤ 30 hari` : "pilih cicilannya"}
+                  </span>
+                </span>
+              </button>
+            </div>
+          ))}
           <div className={s.blok}>{aktif.map(baris)}</div>
         </>
       )}
@@ -190,6 +222,8 @@ export default function BagianCicilan({
           onClose={() => setBayar(null)}
         />
       )}
+
+      {gabung && <FormBayarGabungan penyedia={gabung} rencana={cicilan} dibayar={dibayar} hariIni={hariIni} pembayar={pembayar} onClose={() => setGabung(null)} />}
 
       {baru && <FormRencana userId={userId} pembayar={pembayar} onClose={onTutupBaru} />}
     </>
@@ -311,6 +345,158 @@ function FormBayar({
           {jumlah > 1
             ? `Dicatat sebagai ${jumlah} pengeluaran ${rencana.nama}, satu per cicilan.`
             : `Dicatat sebagai pengeluaran ${rencana.nama} bulan ini.`}
+        </p>
+        {galat && !galat.kolom && <Pesan jenis="bahaya">{galat.pesan}</Pesan>}
+        <button type="submit" hidden />
+      </form>
+    </Lembar>
+  );
+}
+
+/**
+ * Bayar tagihan PayLater gabungan (SPEC-paylater-gabungan G1–G3): cicilan belum dibayar
+ * lintas rencana dari satu penyedia, dicentang, dibayar sekali dari satu kantong. Disimpan
+ * atomik oleh server; snackbar sesudahnya punya Urungkan yang membatalkan semuanya.
+ */
+function FormBayarGabungan({
+  penyedia,
+  rencana,
+  dibayar,
+  hariIni,
+  pembayar,
+  onClose,
+}: {
+  penyedia: string;
+  rencana: Cicilan[];
+  dibayar: Record<string, number[]>;
+  hariIni: string;
+  pembayar: KantongSaldo[];
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const { kabari } = useCatat();
+  const daftar = tagihanPenyedia(rencana, dibayar, penyedia);
+  const [pilih, setPilih] = useState<Set<string>>(() => new Set(bawaanTercentang(daftar, hariIni).map(kunciTagihan)));
+  const terpilih = daftar.filter((t) => pilih.has(kunciTagihan(t)));
+  const jumlah = terpilih.reduce((n, t) => n + t.nominal, 0);
+  // Total mengikuti centang sampai user mengetiknya sendiri.
+  const [totalDiubah, setTotalDiubah] = useState<string | null>(null);
+  const total = totalDiubah ?? isianNominal(jumlah);
+  const [kantongId, setKantongId] = useState(rencana.find((c) => c.kantong_id)?.kantong_id ?? pembayar.find((k) => k.bawaan)?.id ?? "");
+  const [tanggal, setTanggal] = useState(isoLokal(new Date()));
+  const [loading, setLoading] = useState(false);
+  const { galat, gagal, bersihkan } = useGalat({ kantong: kantongId });
+  const nominal = Number(total);
+  const selisih = Number.isFinite(nominal) ? nominal - jumlah : 0;
+
+  // Berurutan per rencana: mencentang ke-3 ikut mencentang ke-2 dan ke-1; melepas ke-1 ikut melepas yang sesudahnya.
+  function ubah(t: TagihanCicilan) {
+    const sama = daftar.filter((x) => x.rencanaId === t.rencanaId).sort((a, b) => a.ke - b.ke);
+    const baru = new Set(pilih);
+    if (pilih.has(kunciTagihan(t))) {
+      for (const x of sama) if (x.ke >= t.ke) baru.delete(kunciTagihan(x));
+    } else {
+      for (const x of sama) if (x.ke <= t.ke) baru.add(kunciTagihan(x));
+    }
+    setPilih(baru);
+    setTotalDiubah(null);
+  }
+
+  async function urungkan(id: string, pada: string) {
+    const res = await fetch("/api/paylater/urungkan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pembayaran_id: id, pada }) }).catch(() => null);
+    const hasil = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+    kabari(res?.ok ? "Pembayaran dibatalkan" : (hasil?.error ?? "Gagal membatalkan."));
+    router.refresh();
+  }
+
+  async function simpan(e?: FormEvent) {
+    e?.preventDefault();
+    if (!kantongId) return gagal("Pilih kantongnya dulu.", "kantong");
+    const susun = susunPembayaran(terpilih, nominal);
+    if (!susun.ok) return gagal(susun.error);
+    setLoading(true);
+    bersihkan();
+    const res = await fetch("/api/paylater/bayar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kantong_id: kantongId,
+        tanggal,
+        total: nominal,
+        pilihan: terpilih.map((t) => ({ cicilan_id: t.rencanaId, cicilan_ke: t.ke })),
+      }),
+    }).catch(() => null);
+    const hasil = (await res?.json().catch(() => ({}))) as { error?: string; pembayaran_id?: string; pada?: string; cicilan?: number } | undefined;
+    setLoading(false);
+    if (!res?.ok || !hasil?.pembayaran_id || !hasil.pada) return gagal(hasil?.error ?? "Gagal nyimpen. Coba lagi ya.");
+    const id = hasil.pembayaran_id;
+    const pada = hasil.pada;
+    onClose();
+    router.refresh();
+    kabari(`${hasil.cicilan ?? terpilih.length} cicilan ${penyedia} dibayar`, { label: "Urungkan", jalankan: () => void urungkan(id, pada) });
+  }
+
+  return (
+    <Lembar
+      judul={`Bayar tagihan ${penyedia}`}
+      sub={`${daftar.length} cicilan belum dibayar`}
+      posisi="penuh"
+      isian={[total, kantongId, tanggal, [...pilih].join(",")]}
+      onClose={() => !loading && onClose()}
+      pil={[
+        { label: "Batal", batal: true, disabled: loading },
+        { label: loading ? <Spinner /> : "Bayar", onClick: () => void simpan(), disabled: loading || terpilih.length === 0 },
+      ]}
+    >
+      <form onSubmit={simpan} className={s.form}>
+        <div className={s.blok} role="group" aria-label="Cicilan yang dibayar">
+          {daftar.map((t) => {
+            const telat = t.jatuhTempo < hariIni;
+            return (
+              <BarisPilih key={kunciTagihan(t)} dipilih={pilih.has(kunciTagihan(t))} peran="checkbox" onClick={() => ubah(t)}>
+                <span className={s.barisTeks}>
+                  <span className={s.barisJudul}>
+                    {t.nama} · {t.ke}/{t.tenor}
+                  </span>
+                  <span className={telat ? s.bahaya : s.redup}>
+                    {telat ? "telat sejak" : "jatuh tempo"} {fmtTanggalPendek(t.jatuhTempo)} · {fmtIDR(t.nominal)}
+                  </span>
+                </span>
+              </BarisPilih>
+            );
+          })}
+        </div>
+        <GalatForm value={galat}>
+          <div className={`${s.blok} ${s.blokForm}`}>
+            <Field
+              label="Total dibayar (Rp)"
+              ikon={Banknote}
+              keterangan={
+                selisih > 0.005
+                  ? `Lebih ${fmtIDR(selisih)} dari cicilan: dicatat sebagai Biaya admin.`
+                  : selisih < -0.005
+                    ? `Kurang ${fmtIDR(-selisih)} dari cicilan: nominal tiap cicilan dikecilkan sebanding.`
+                    : `Jumlah ${terpilih.length} cicilan yang dicentang.`
+              }
+            >
+              <InputNominal required value={total} onChange={setTotalDiubah} placeholder="Total dibayar (Rp)" />
+            </Field>
+            <Pilih
+              label="Bayar pakai"
+              ikon={Wallet}
+              kolom="kantong"
+              nilai={kantongId}
+              kosong="Pilih kantong"
+              pilihan={pembayar.map((k) => ({ id: k.id, label: labelKantong(k, pembayar), emoji: emojiKantong(k) }))}
+              onChange={setKantongId}
+            />
+            <Field label="Tanggal bayar" ikon={CalendarDays}>
+              <input type="date" required value={tanggal} onChange={(e) => setTanggal(e.target.value)} />
+            </Field>
+          </div>
+        </GalatForm>
+        <p className={s.redup} style={{ margin: "0 20px" }}>
+          Dicatat sebagai satu pengeluaran per cicilan{selisih > 0.005 ? ", ditambah satu biaya" : ""}, dan bisa diurungkan sekaligus.
         </p>
         {galat && !galat.kolom && <Pesan jenis="bahaya">{galat.pesan}</Pesan>}
         <button type="submit" hidden />
