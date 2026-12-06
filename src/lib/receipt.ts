@@ -6,7 +6,9 @@ import {
   extractTextWithGemini,
   isValidExtraction,
   nominalDariPromo,
+  penolakanBukti,
   tenorDariTeks,
+  teksBuktiGagal,
   type KonteksAI,
 } from "@/lib/extract";
 import { isoLokal } from "@/lib/format";
@@ -82,6 +84,8 @@ export interface TransactionRow {
   /** Struk campuran: disimpan sebagai tawaran pecah (SPEC-tawar-pecah). */
   usulan_pecah: ExtractedReceipt["usulan_pecah"];
   transaction_date: string;
+  /** Bukan kolom: tanggal tidak tertera di bukti, dipakai hari ini (SPEC-ketepatan-ai B2); jadi petunjuk draft. */
+  tanggal_tebakan?: boolean;
   /** Bukan kolom: jam & petunjuknya dari AI, diolah simpanTransaksi jadi `waktu`. */
   jam: string | null;
   petunjuk_jam: ExtractedReceipt["time_hint"];
@@ -162,6 +166,11 @@ export async function processReceiptImage(
       const kecil = await kompresGambar(image);
       const extracted = await extractWithGeminiVision(kecil.toString("base64"), "image/jpeg", konteks, catatan);
       best = extracted;
+      // Bukan transaksi / gagal (SPEC-ketepatan-ai B1): berhenti di sini, jangan lanjut ke OCR + Groq.
+      if (penolakanBukti(extracted)) {
+        notes.push(`Gemini: bukti ${extracted.status_bukti}`);
+        return done("needs_review", extracted, null, "gemini_vision", notes, undefined, ringkasBacaan(extracted));
+      }
       if (isValidExtraction(extracted, konteks.kategori)) {
         notes.push(`Ekstraksi berhasil via Gemini (${GEMINI_MODEL}, ${Math.round(kecil.byteLength / 1024)} KB)`);
         return done("confirmed", extracted, null, "gemini_vision", notes, undefined, ringkasBacaan(extracted));
@@ -187,7 +196,13 @@ export async function processReceiptImage(
   // bisa menyelamatkan teks rusak, dia hanya akan menebak dengan percaya diri.
   if (ocr && isOcrUsable(ocr)) {
     try {
-      const { extracted, model } = await extractWithGroq(denganCatatan(ocr.text, catatan), konteks);
+      const { extracted: dibaca, model } = await extractWithGroq(denganCatatan(ocr.text, catatan), konteks);
+      // Jalur OCR tidak melihat gambar: teks "transaksi gagal / dana dikembalikan" jadi pengamannya.
+      const extracted = teksBuktiGagal(ocr.text) ? { ...dibaca, status_bukti: "gagal" as const } : dibaca;
+      if (penolakanBukti(extracted)) {
+        notes.push("Teks bukti menyatakan transaksi gagal");
+        return done("needs_review", extracted, ocr, "groq", notes);
+      }
       // Nominal yang hanya ada di baris promo = nominal asli tak terbaca:
       // jangan dipakai, biar ditanyakan.
       const promo = nominalDariPromo(ocr.text, extracted.amount);
@@ -301,6 +316,7 @@ export function toTransactionRow(
     rincian: e.rincian,
     usulan_pecah: e.usulan_pecah,
     transaction_date: e.transaction_date,
+    tanggal_tebakan: e.tanggal_terbaca === false,
     jam: e.time,
     petunjuk_jam: e.time_hint,
     status: result.status,

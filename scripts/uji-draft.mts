@@ -322,4 +322,48 @@ function dbTiruan(data: Record<string, unknown[]>) {
   assert.equal(jejakRekening({ source: "text" }), null);
 }
 
+// ---- SPEC-ketepatan-ai: kamus merchant (C1) dan tanggal tebakan (B2) lewat simpanTransaksi.
+{
+  const KANTONG = [{ id: "k1", name: "ShopeePay", kind: "ewallet", aliases: [], saldo_per: "2026-01-01", saldo_sejak: null, macam_simpanan: null, nomor_akhir: null }];
+  const KAT = [{ slug: "groceries" }, { slug: "food" }, { slug: "education" }, { slug: "shopping" }];
+  const dasar = { payment_target: null, amount: 18_400, type: "expense", category: "food", merchant: "QRIS IDM TCJ7 BOSTON SQU", description: null, payment_method: "ShopeePay", transaction_date: "2026-05-19", jam: "19:01", petunjuk_jam: null, status: "confirmed", source: "payment_proof", raw_ocr_text: null, user_id: "u1" };
+  const isiTx = (l: Log[]) => l.find((x) => x.jenis === "insert" && x.tabel === "transactions")!.isi as Record<string, unknown>;
+  // "QRIS IDM …" ditebak Makan oleh AI; kamus menggantinya (kategorinya ada di akun).
+  const a = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [] });
+  await simpanTransaksi(a.db, "u1", { ...dasar });
+  assert.equal(isiTx(a.log).category, "groceries", "kamus: IDM = Belanja harian");
+  // Kategorinya tidak ada di akun: tebakan AI dibiarkan.
+  const b = dbTiruan({ user_accounts: KANTONG, categories: [], transactions: [] });
+  await simpanTransaksi(b.db, "u1", { ...dasar });
+  assert.equal(isiTx(b.log).category, "food", "kategori tidak ada di akun: tidak diganti");
+  // Ingatan user yang sah menang atas kamus.
+  const c = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [{ merchant: "QRIS IDM TCJ7 BOSTON SQU", category: "shopping", kelompok: null, type: "expense", cicilan_id: null }] });
+  await simpanTransaksi(c.db, "u1", { ...dasar });
+  assert.equal(isiTx(c.log).category, "shopping", "ingatan > kamus");
+  // Ketikan tanpa merchant: "bayar spp anak" dibaca dari teks aslinya.
+  const d = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [] });
+  await simpanTransaksi(d.db, "u1", { ...dasar, merchant: null, category: "bills", source: "text", raw_ocr_text: "bayar spp anak 500rb", amount: 500_000 });
+  assert.equal(isiTx(d.log).category, "education", "kamus membaca ketikan asli");
+  // Dari gambar, teks OCR mentah TIDAK ikut dibaca kamus (bisa memuat iklan "pulsa", "PLN").
+  const e = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [] });
+  await simpanTransaksi(e.db, "u1", { ...dasar, merchant: "Warung Bu Yani", category: "food", source: "receipt", raw_ocr_text: "Total 18.400 Indomaret promo" });
+  assert.equal(isiTx(e.log).category, "food", "OCR mentah tidak dipakai kamus");
+  // Pemasukan tidak disentuh kamus.
+  const f = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [] });
+  await simpanTransaksi(f.db, "u1", { ...dasar, type: "income", category: "refund", merchant: "Tokopedia" });
+  assert.equal(isiTx(f.log).category, "refund", "hanya pengeluaran");
+
+  // Tanggal tidak tertera di bukti: draft ditandai (ragu + tanggal_tebakan), tidak ikut Simpan semua.
+  const g = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [] });
+  await simpanTransaksi(g.db, "u1", { ...dasar, merchant: "Token PLN", category: "bills", tanggal_tebakan: true });
+  const tebak = isiTx(g.log);
+  assert.equal(bacaPetunjuk(tebak.bukti_transfer).tanggal_tebakan, true);
+  assert.equal(alasanTidakIkut(tebak as never), "ragu");
+  assert.ok(!("tanggal_tebakan" in tebak), "bukan kolom: tidak ikut disisipkan");
+  // Tanggal tertera: tetap ikut Simpan semua.
+  const h = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [] });
+  await simpanTransaksi(h.db, "u1", { ...dasar, merchant: "Token PLN", category: "bills", tanggal_tebakan: false });
+  assert.equal(alasanTidakIkut(isiTx(h.log) as never), null);
+}
+
 console.log("✓ draft: urutan pertanyaan, nominal ketikan (rb/jt/Rp/titik), kantong dari chip & kalimat, koreksi vs catatan baru, minta hapus, tenor paylater, duplikat, tanggal hapus WIB, cadangan Gemini untuk ketikan, petunjuk kantong & “+ Buat kantong” (A-1), kalimat pindah (B-6), B-4/B-5 dari hasil baca tiruan, periksa dulu (draft + konfirmasi, syarat Simpan semua, Simpan bersama, Urungkan), isi jejak “Cara dicatat”");

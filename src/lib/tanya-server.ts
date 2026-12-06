@@ -14,6 +14,7 @@ import { ambilDeposito } from "@/lib/simpanan";
 import { namaKategori, type Kategori } from "@/lib/kategori";
 import { daftarUtang, ringkasanPinjaman, statusCicilan, urutPelunasan, type Cicilan } from "@/lib/pinjaman";
 import { queryRiwayat, ringkasRiwayat } from "@/lib/riwayat";
+import { bersihkanCari } from "@/lib/transaksi-input";
 import { alatUsul, jalankanUsul } from "@/lib/usulan-server";
 import type { UsulanAksi } from "@/lib/usulan";
 import {
@@ -25,6 +26,7 @@ import {
   hitungEkspresi,
   labelLangkah,
   lengkapiArgumen,
+  SEMUA_WAKTU_DARI,
   NAMA_FUNGSI,
   rentangBulan,
   rupiahDiJawaban,
@@ -200,10 +202,19 @@ export async function jalankanFungsi(
   }
 
   if (nama === "cari_transaksi") {
-    const filter = filterDariArgumen(args, konteks);
-    const semua = await semuaBaris<BarisAnalitik & { description: string | null }>((d, s) =>
-      queryRiwayat(supabase, filter, konteks.hariIni, "amount, type, category, merchant, description, transaction_date").range(d, s),
-    );
+    let filter = filterDariArgumen(args, konteks);
+    const ambil = (f: typeof filter) =>
+      semuaBaris<BarisAnalitik & { description: string | null }>((d, s) =>
+        queryRiwayat(supabase, f, konteks.hariIni, "amount, type, category, merchant, description, transaction_date").range(d, s),
+      );
+    let semua = await ambil(filter);
+    // SPEC-ketepatan-ai A2: nama merchant persis tidak ketemu → ulangi sebagai kata (substring).
+    let merchantDiperluas = false;
+    if (filter.merchant && semua.length === 0) {
+      filter = { ...filter, q: bersihkanCari(filter.merchant), merchant: "" };
+      semua = await ambil(filter);
+      merchantDiperluas = true;
+    }
     // Pengecualian & batas nominal (Riwayat belum punya filter ini), di sini saja.
     const kecuali = (Array.isArray(args.kecuali) ? args.kecuali : []).filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim().toLowerCase());
     const minimal = typeof args.minimal === "number" ? args.minimal : null;
@@ -225,8 +236,11 @@ export async function jalankanFungsi(
         sampai: filter.sampai,
         jenis: filter.jenis,
         kategori: filter.kategori,
+        // Semua waktu = tanpa batas awal, atau dari 2000-01-01 (SPEC-ketepatan-ai A3): jawaban harus menyebutnya.
+        semua_waktu: !filter.dari || filter.dari <= SEMUA_WAKTU_DARI,
         kata: filter.q || null,
         merchant: filter.merchant || null,
+        merchant_diperluas: merchantDiperluas || undefined,
         jumlah_kantong: filter.kantong.length,
         kecuali: kecuali.length ? kecuali : null,
         minimal,
@@ -379,7 +393,8 @@ Aturan:
 - "dibayar_dari_tujuan_tabungan" = pembelian memakai uang yang sudah disisihkan sebelumnya (mis. HP dari tabungan HP), di luar jatah bulan ini. Angka keluar, kategori, sorotan, pengeluaran terbesar, dan budget di ringkasan SUDAH tidak memasukkannya. Jangan menyebutnya pemborosan. Saat menjawab total pengeluaran, pengeluaran besar, atau "kenapa boros", sebut juga terpisah pembelian itu beserta nominalnya dan bahwa itu dibayar dari tabungan.
 - Pertanyaan KENAPA (boros, naik, banyak keluar): sebut pengeluaran terbesar beserta keterangannya bila ada (mis. "ada kado nikahan Rina Rp 500.000"); keterangan adalah cerita pengguna tentang transaksi itu.
 - SELALU panggil fungsi untuk mendapat angka. Setiap nominal di jawaban harus PERSIS ada di hasil fungsi. JANGAN berhitung di kepala: untuk selisih, jumlah, rata-rata, atau persen yang tidak ada langsung, panggil "hitung" dengan angka dari hasil fungsi.
-- Kalau periode tidak disebut, pakai bulan yang sedang dilihat (${bulan}), dan sebut periodenya di jawaban.
+- Kalau periode tidak disebut: untuk total/ringkasan umum pakai bulan yang sedang dilihat (${bulan}); untuk MENCARI atau MENGHITUNG transaksi tertentu ("ada berapa …", "cari …", "semua transaksi …", "berapa kali …") yang dicari SEMUA WAKTU (kosongkan dari/sampai atau isi dari 2000-01-01). Selalu sebut rentangnya di jawaban ("sepanjang waktu", "bulan ${bulan}"; hasil fungsi memuat "semua_waktu"). JANGAN menulis "tidak ada transaksi …" tanpa menyebut rentang yang dicari; kalau kosong di bulan ini, tawarkan mencari di semua waktu.
+- Merchant yang disebut sebagian ("MIDI", "Alfa"): pakai "kata" (cari substring), bukan "merchant" (nama persis).
 - "Kalau X tidak dihitung" / "tanpa X" / "selain X": pakai cari_transaksi dengan "kecuali" (atau "hitung" untuk mengurangkannya), lalu awali jawaban dengan asumsinya, mis. "Tanpa Laku6 (Rp 10.300.000), …".
 - "Di atas / di bawah N": pakai cari_transaksi dengan "minimal"/"maksimal".
 - "Bagaimana kondisi keuanganku": ambil pemasukan & pengeluaran periode itu (ringkasan_bulan atau cari_transaksi), total aset (saldo_kantong), dan utang/piutang (pinjaman_cicilan). Jawab: masuk vs keluar dan selisihnya (pakai "hitung"), total aset, utang kalau ada, lalu SATU kalimat kesimpulan beralasan (mis. "masih surplus Rp X, aman" atau "pengeluaran melebihi pemasukan, perlu hati-hati").
@@ -453,7 +468,7 @@ Ringkasan bulan ${bulan} (DATA, sama dengan hasil fungsi ringkasan_bulan): ${JSO
     jalankanAlat: async (namaMentah, argsMentah, hasilSejauhIni) => {
       const nama = NAMA_FUNGSI.find((n) => n === namaMentah);
       if (!nama) return { error: "fungsi tidak dikenal" };
-      const args = lengkapiArgumen(nama, argsMentah, bulan);
+      const args = lengkapiArgumen(nama, argsMentah, bulan, pertanyaan);
       let hasil: unknown;
       // Kalkulator: hanya boleh memakai angka besar yang sudah ada di hasil fungsi sebelumnya.
       if (nama === "hitung") hasil = { ekspresi: args.ekspresi, keterangan: args.keterangan ?? null, ...hitungEkspresi(String(args.ekspresi ?? ""), angkaDiData(hasilSejauhIni)) };

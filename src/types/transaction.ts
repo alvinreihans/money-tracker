@@ -27,6 +27,8 @@ export interface Transaction {
   /** Pembayaran cicilan: rencana cicilannya dan cicilan ke berapa. */
   cicilan_id?: string | null;
   cicilan_ke?: number | null;
+  /** Pembayaran tagihan PayLater gabungan: penanda yang sama untuk semua barisnya (SPEC-paylater-gabungan). */
+  pembayaran_id?: string | null;
   /** Draft belanja paylater yang menunggu tenornya: nama penyedianya (SPEC-paylater). */
   paylater?: string | null;
   /** Draft yang sama persis dengan transaksi tercatat ini (SPEC-catat-andal). */
@@ -88,6 +90,10 @@ export interface ExtractedReceipt {
   paylater: InfoPaylater | null;
   /** Membedakan screenshot bukti bayar dari struk kertas kasir. */
   document_type: "receipt" | "payment_proof";
+  /** Gambar saja: bukti gagal/dikembalikan atau bukan bukti transaksi tidak dicatat (SPEC-ketepatan-ai B1). Bawaan "berhasil". */
+  status_bukti?: "berhasil" | "gagal" | "bukan_transaksi";
+  /** Gambar saja: false bila tanggal tidak tertera di bukti sehingga dipakai hari ini (SPEC-ketepatan-ai B2). Bawaan true. */
+  tanggal_terbaca?: boolean;
   /** Bukti transfer antar dua pihak: nama & bank keduanya; arahnya diputuskan aplikasi (lib/arah). */
   bukti_transfer: BuktiTransfer | null;
   /** Hanya expense: kelompok budgeting bila jelas beda dari bawaan kategorinya (SPEC-metode-budget). */

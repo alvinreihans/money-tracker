@@ -28,6 +28,8 @@ export interface Petunjuk {
   cicilan?: string | null;
   /** Hasil AI ragu (angka tidak terbaca pasti): tidak ikut "Simpan semua" (SPEC-periksa-dulu §2). */
   ragu?: boolean | null;
+  /** Tanggal (dan jam) tidak tertera di bukti, dipakai hari ini (SPEC-ketepatan-ai B2); kartu Periksa menyebutnya. */
+  tanggal_tebakan?: boolean | null;
   /** User belum punya kantong sama sekali: tidak ditanya "Pakai kantong apa?" (dicatat tanpa kantong seperti dulu). */
   tanpa_kantong?: boolean | null;
 }

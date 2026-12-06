@@ -89,13 +89,13 @@ export const DEKLARASI_FUNGSI: FunctionDeclaration[] = [
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
-        dari: { type: SchemaType.STRING, description: "Tanggal awal YYYY-MM-DD (inklusif). Kalau dari & sampai kosong, dipakai bulan yang sedang dilihat; untuk semua waktu isi 2000-01-01." },
+        dari: { type: SchemaType.STRING, description: "Tanggal awal YYYY-MM-DD (inklusif). Kalau dari & sampai kosong: bulan yang sedang dilihat bila pertanyaan menyebut periode ('bulan ini', 'Juli'), selain itu SEMUA waktu; untuk semua waktu bisa juga isi 2000-01-01." },
         sampai: { type: SchemaType.STRING, description: "Tanggal akhir YYYY-MM-DD (inklusif)" },
         jenis: { type: SchemaType.STRING, format: "enum", enum: ["semua", "keluar", "masuk", "pindah"] },
         kategori: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING }, description: "Slug kategori milik pengguna" },
         kantong: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING }, description: "Nama kantong milik pengguna" },
         kata: { type: SchemaType.STRING, description: "Kata yang dicari di merchant/keterangan, mis. 'kopi'" },
-        merchant: { type: SchemaType.STRING, description: "Nama merchant persis bila pengguna menanyakan satu merchant, mis. 'Kopi Kenangan' (bukan untuk kata umum seperti 'kopi')" },
+        merchant: { type: SchemaType.STRING, description: "Nama merchant persis bila pengguna menanyakan satu merchant, mis. 'Kopi Kenangan' (bukan untuk kata umum seperti 'kopi' dan bukan untuk sebagian nama seperti 'MIDI': pakai kata). Bila tidak ada yang persis, otomatis dicari sebagai kata." },
         kecuali: {
           type: SchemaType.ARRAY,
           items: { type: SchemaType.STRING },
@@ -574,10 +574,28 @@ export function hitungEkspresi(ekspresi: string, data: number[]): { hasil: numbe
  * bulan yang sedang dilihat (bukan semua waktu) — tanpa ini "bulan ini"
  * yang lupa diberi tanggal diam-diam menjumlah semua bulan.
  */
-export function lengkapiArgumen(nama: NamaFungsi, args: Record<string, unknown>, bulan: string): Record<string, unknown> {
+export function lengkapiArgumen(nama: NamaFungsi, args: Record<string, unknown>, bulan: string, pertanyaan?: string): Record<string, unknown> {
   if (nama !== "cari_transaksi" || args.dari || args.sampai) return args;
+  // SPEC-ketepatan-ai A3: tanpa kata periode di pertanyaan, yang dicari semua waktu.
+  if (pertanyaan !== undefined && !periodeDisebut(pertanyaan)) return { ...args, dari: SEMUA_WAKTU_DARI };
   const [dari, sampai] = rentangBulan(bulan);
   return { ...args, dari, sampai };
+}
+
+/** Tanggal awal "semua waktu" yang sudah dikenal alat cari (deskripsi `cari_transaksi`). */
+export const SEMUA_WAKTU_DARI = "2000-01-01";
+
+const KATA_SEMUA_WAKTU = /\b(sepanjang waktu|seluruh waktu|semua waktu|sejak awal|dari awal|sejak dulu|selama ini|keseluruhan)\b/i;
+const KATA_PERIODE = /\b(bulan|minggu|pekan|hari|tahun|semester|kuartal|kemarin|lusa|tadi|sekarang|kini|saat ini|barusan|januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|jan|feb|agu|agt|okt|nov|des|\d{4})\b/i;
+
+/**
+ * Apakah pertanyaan menyebut periode ("bulan ini", "minggu lalu", "Juli",
+ * "2026", "kemarin")? Kata "sepanjang waktu/sejak awal/semua waktu" justru
+ * berarti semua waktu, jadi dianggap tidak menyebut periode.
+ */
+export function periodeDisebut(pertanyaan: string): boolean {
+  if (KATA_SEMUA_WAKTU.test(pertanyaan)) return false;
+  return KATA_PERIODE.test(pertanyaan);
 }
 
 export interface ArgCari {
@@ -602,7 +620,12 @@ export interface ArgCari {
   batas: number;
 }
 
-export const tanggalSah = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+export const tanggalSah = (s: unknown): s is string => {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  // "2026-13-40" menghasilkan Date tidak valid, dan toISOString() melempar RangeError: jawab false, bukan galat.
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+};
 const pilih = <T extends string>(v: unknown, daftar: readonly T[]): T | null => (typeof v === "string" && (daftar as readonly string[]).includes(v) ? (v as T) : null);
 /** Angka dari AI (kadang berupa teks "50000"). */
 export const angkaArg = (v: unknown): number | null => {

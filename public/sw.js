@@ -50,18 +50,33 @@ async function kabariJendela() {
 /** Satu per satu, seperti antrean di halaman: OCR berat & Groq berbatas. */
 async function unggahLatar(berkas) {
   const gagal = [];
+  // Gambar yang sengaja tidak dicatat (bukan bukti transaksi / transaksi gagal; SPEC-ketepatan-ai B1): bukan "belum terkirim", jangan dicoba lagi.
+  const ditolak = [];
   for (const f of berkas) {
     const fd = new FormData();
     fd.append("file", f);
     fd.append("latar", "1");
     try {
       const res = await fetch("/api/upload-receipt", { method: "POST", body: fd, credentials: "same-origin" });
-      if (!res.ok) gagal.push(f);
+      if (res.status === 422) {
+        const j = await res.json().catch(() => null);
+        if (j && j.ditolak) ditolak.push(typeof j.error === "string" ? j.error : "Gambar ini tidak dicatat.");
+        else gagal.push(f);
+      } else if (!res.ok) gagal.push(f);
     } catch {
       gagal.push(f);
     }
     // Tiap struk selesai — berhasil atau jadi "belum selesai" — langsung tampil.
     await kabariJendela();
+  }
+  if (ditolak.length && self.Notification && Notification.permission === "granted") {
+    await self.registration.showNotification("Tidak dicatat", {
+      body: ditolak.length === 1 ? ditolak[0] : `${ditolak.length} gambar tidak dicatat (bukan bukti transaksi atau transaksinya gagal).`,
+      tag: "bagikan-ditolak",
+      icon: "/logo.png",
+      badge: "/badge.png",
+      data: { url: "/" },
+    });
   }
   if (!gagal.length) return;
   await simpanUntukHalaman(gagal);
