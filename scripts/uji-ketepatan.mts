@@ -4,7 +4,8 @@
  * kamus merchant (C1), dan ingatan (C2 dibatalkan: terbaru tetap menang). Tanpa AI maupun database.
  */
 import assert from "node:assert/strict";
-import { ingatKategori, ingatKategoriDetail, merchantMengandung, merchantSama, type BarisIngat } from "../src/lib/ingat.ts";
+import { ingatKategori, ingatKategoriDetail, lipatOcr, merchantMengandung, merchantSama, type BarisIngat } from "../src/lib/ingat.ts";
+import { saringHalusinasiPaylater } from "../src/lib/pinjaman.ts";
 import { kategoriDariKamus, slugDariKamus } from "../src/lib/kamus-merchant.ts";
 import { lengkapiArgumen, periodeDisebut, SEMUA_WAKTU_DARI, tanggalSah } from "../src/lib/tanya.ts";
 import { buildSystemPrompt, normalize, penolakanBukti, teksBuktiGagal } from "../src/lib/extract.ts";
@@ -137,6 +138,47 @@ assert.equal(ingatKategoriDetail([b("Shopee", "bills")], "ShopeeFood", "expense"
 assert.equal(ingatKategoriDetail([b("WAITENJOY.CO", "food")], "WAITENJOY.COM", "expense")?.persis, false, "nama terpotong bukan persis");
 assert.equal(ingatKategoriDetail([b("Shopee", "bills")], "Lazada", "expense"), null, "tidak cocok");
 assert.deepEqual(ingatKategori([b("Shopee", "bills")], "ShopeeFood", "expense"), { category: "bills", kelompok: null }, "ingatKategori lama tetap mengembalikan hasilnya (impor & Lengkapi tidak berubah)");
+
+// ---------------------------------------------------------------- C3: salah baca OCR pada nama merchant
+assert.equal(lipatOcr("waitenjoycomro1"), "waitenjoycomroi");
+assert.equal(lipatOcr("waitenjoycomr01"), "waitenjoycomroi");
+assert.ok(merchantSama("WAITENJOY.COM RO1", "WAITENJOY.COM ROI"), "RO1 = ROI");
+assert.ok(merchantSama("WAITENJOY.COM R01", "WAITENJOY.COM ROI"), "R01 = ROI");
+assert.ok(merchantSama("WAITENJOY.COM R01", "WAITENJOY.COM RO1"), "R01 = RO1");
+assert.ok(merchantSama("WAITENJOY.CO", "WAITENJOY.COM R01"), "aturan awalan tetap bekerja pada nama yang dilipat");
+assert.ok(merchantSama("Alfamart", "AIfamart"), "l dan I tertukar");
+assert.ok(!merchantSama("WAITENJOY.COM ROI", "WAITENJOY.COM RAI"), "huruf lain yang benar-benar beda tetap beda");
+assert.ok(!merchantSama("QRIS IDM TCJ7 BOSTON SQU", "QRIS IDM TZ3D CIANGSANA"), "toko lain tetap beda");
+assert.ok(!merchantSama("Kopi Kenangan", "Kopi Janji Jiwa"), "merchant berbeda tetap beda");
+// Aturan lama tidak berubah.
+assert.ok(merchantSama("WAITENJOY.CO", "WAITENJOY.COM"), "terpotong tetap cocok");
+assert.ok(!merchantSama("Kopi", "Kopi Kenangan"), "awalan terlalu pendek tetap ditolak");
+// Ingatan memakai riwayat bersalah-baca; persis ikut melipat.
+const riwayatWaitenjoy = [b("WAITENJOY.COM RO1", "food"), b("WAITENJOY.COM R01", "food")];
+assert.deepEqual(ingatKategori(riwayatWaitenjoy, "WAITENJOY.COM ROI", "expense"), { category: "food", kelompok: null }, "riwayat RO1/R01 dikenali untuk ROI");
+assert.equal(ingatKategoriDetail(riwayatWaitenjoy, "WAITENJOY.COM ROI", "expense")?.persis, true, "nama yang dilipat dianggap persis");
+assert.equal(ingatKategoriDetail([b("Shopee", "bills")], "ShopeeFood", "expense")?.persis, false, "Shopee vs ShopeeFood tetap bukan persis");
+
+// ---------------------------------------------------------------- B5: pengaman halusinasi paylater
+{
+  const dasar = { paylater: null, cicilan: null, merchant: null as string | null, payment_method: null as string | null, amount: 16_500 };
+  const halu = { ...dasar, merchant: "Shopee PayLater", cicilan: "Shopee PayLater", paylater: { penyedia: "Shopee PayLater", tenor: null, per_cicilan: null, jatuh_tempo: null }, payment_method: "ShopeePay" };
+  const bersih = saringHalusinasiPaylater(halu, "JUS ANTARA ESB - QRIS 16500 shopeepay");
+  assert.deepEqual([bersih.paylater, bersih.cicilan, bersih.merchant, bersih.payment_method], [null, null, null, "ShopeePay"], "dikarang model: dibuang; ShopeePay yang disebut ketikan tetap");
+  assert.equal(bersih.amount, 16_500, "bidang lain tidak disentuh");
+  // Ketikan yang memang bicara paylater/cicilan: tidak berubah (objek yang sama).
+  for (const teks of ["beli sepatu 300rb spaylater 3x", "bayar spaylater 150rb dari seabank", "bayar cicilan spinjam 350rb", "beli hp 3jt kredivo 6x", "cicilan laptop 500rb", "bayar tagihan shopee paylater", "angsuran motor 800rb", "beli tv 5jt 12 x"]) {
+    assert.equal(saringHalusinasiPaylater(halu, teks), halu, `dipertahankan: ${teks}`);
+  }
+  // Tanpa halusinasi: objek yang sama.
+  const biasa = { ...dasar, merchant: "Warteg Bahari", payment_method: "ShopeePay" };
+  assert.equal(saringHalusinasiPaylater(biasa, "warteg 17rb shopeepay"), biasa);
+  // Hanya merchant nama paylater (tanpa paylater/cicilan): dikosongkan.
+  assert.equal(saringHalusinasiPaylater({ ...dasar, merchant: "SPayLater" }, "es teh 5rb").merchant, null);
+  assert.equal(saringHalusinasiPaylater({ ...dasar, payment_method: "Kredivo" }, "kopi 20rb").payment_method, null, "payment_method nama paylater tanpa petunjuk dikosongkan");
+  // Merchant lain yang kebetulan mengandung kata biasa tidak ikut dibuang.
+  assert.equal(saringHalusinasiPaylater({ ...dasar, merchant: "Shopee Indonesia" }, "beli case hp 35rb").merchant, "Shopee Indonesia");
+}
 
 // ---------------------------------------------------------------- B1 & B2: status & tanggal bukti
 const dasar = { amount: 0, type: "expense" as const, category: "other", transaction_date: "2026-10-11", document_type: "payment_proof" as const };

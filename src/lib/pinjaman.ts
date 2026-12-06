@@ -1,6 +1,6 @@
 import { fmtIDR, geserHari } from "@/lib/format";
 import { kantongDeposito, normal } from "@/lib/kantong";
-import { bakukanPaylater } from "@/lib/paylater-nama";
+import { bakukanPaylater, penyediaPaylater } from "@/lib/paylater-nama";
 
 /**
  * Lend & Borrow dan cicilan (docs/specs/SPEC-lend-borrow.md). Fungsi murni — diuji di
@@ -326,6 +326,28 @@ export function barangKetikan(teks: string): string | null {
 export function rapikanPaylater<E extends { paylater: InfoPaylater | null; merchant: string | null; description: string | null }>(e: E, teks: string): E {
   if (!e.paylater || e.merchant || (e.description && normal(e.description) !== normal(teks))) return e;
   return { ...e, description: barangKetikan(teks) };
+}
+
+/** Petunjuk bahwa ketikan memang bicara soal paylater/cicilan (nama penyedia, "paylater", "cicil", "angsur", "tenor", "3x"). */
+const petunjukPaylater = (teks: string) => Boolean(penyediaPaylater(teks)) || /pay\s*later|cicil|angsur|tenor|\b\d{1,2}\s?x\b/i.test(teks);
+
+/**
+ * Pengaman halusinasi (SPEC-ketepatan-ai B5): model kadang mengarang paylater/cicilan atau menulis nama paylater
+ * sebagai merchant padahal ketikannya tidak menyebutnya sama sekali ("JUS ANTARA ESB - QRIS 16500 shopeepay" →
+ * merchant "Shopee PayLater" + pertanyaan cicilan). Hanya untuk teks ketikan: tanpa petunjuk paylater di ketikan,
+ * `paylater` dan `cicilan` dibuang, dan `merchant`/`payment_method` yang berupa nama paylater dikosongkan.
+ */
+export function saringHalusinasiPaylater<E extends { paylater: InfoPaylater | null; cicilan: string | null; merchant: string | null; payment_method: string | null }>(e: E, teks: string): E {
+  if (petunjukPaylater(teks)) return e;
+  const namaPaylater = (x: string | null) => Boolean(penyediaPaylater(x));
+  if (!e.paylater && !e.cicilan && !namaPaylater(e.merchant) && !namaPaylater(e.payment_method)) return e;
+  return {
+    ...e,
+    paylater: null,
+    cicilan: null,
+    merchant: namaPaylater(e.merchant) ? null : e.merchant,
+    payment_method: namaPaylater(e.payment_method) ? null : e.payment_method,
+  };
 }
 
 /** Keterangan transaksi pembayaran cicilan: "Cicilan 2/3 · Shopee PayLater". */
