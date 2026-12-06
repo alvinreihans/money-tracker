@@ -118,6 +118,13 @@ Satu migrasi (`20261103000000_catat_andal.sql`):
 
 Belakangan: indeks `idx_transaksi_duplikat` (`20261107000000_normalisasi.sql`); rujukan `duplikat_dari` ke transaksi akun lain ditolak (`20261109000000_isolasi_rujukan.sql`).
 
+## Pembaruan: bukti gagal, tanggal tak terbaca, nominal produk, arah isi saldo (SPEC-ketepatan-ai B1–B4, 6 Des 2026)
+
+- **B1.** Hasil baca gambar punya `status_bukti` (`berhasil` | `gagal` | `bukan_transaksi`). Selain `berhasil`, `/api/upload-receipt` membalas **422** `{ error, ditolak }` dan tidak menyimpan apa pun (pipeline berhenti tanpa lanjut ke OCR + Groq). Jalur OCR memakai pola teks (`teksBuktiGagal`) sebagai pengaman. Hasil yang dikirim balik klien (`hasil`) tidak ditolak ulang.
+- **B2.** `tanggal_terbaca` false (tanggal tidak tertera) → tetap dicatat dengan hari ini, tetapi draft ditandai (lihat SPEC-periksa-dulu).
+- **B3.** Nominal pada nama produk ("Token PLN 100.000", "Telkomsel 10.000") bukan `amount` bila ada total pembayaran lain.
+- **B4.** E-wallet yang diisi ("isi saldo/top up/topup <e-wallet>") selalu `payment_target`; bank sesudah "dari", "via", "Bank Transfer -" selalu `payment_method`.
+
 ## Pengujian
 
 - **Unit (`uji:draft`):** pertanyaan duplikat muncul untuk draft bertanda `duplikat_dari`, dan baru setelah nominal terjawab.

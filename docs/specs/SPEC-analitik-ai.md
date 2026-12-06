@@ -101,6 +101,11 @@ Tidak ada perubahan database dan tidak ada tabel baru.
   - `src/app/api/tanya/route.ts`: login, validasi, batas waktu;
   - `src/components/TanyaAI.tsx`: `TanyaProvider`, `TombolTanya`, lembar obrolan, `KartuUsulan`.
 
+## Pembaruan: rentang waktu & merchant (SPEC-ketepatan-ai A2, A3, 6 Des 2026)
+
+- **Rentang bawaan `cari_transaksi`** tidak lagi selalu bulan yang dilihat. Tanpa `dari`/`sampai`, kata di pertanyaan menentukan: ada kata periode ("bulan ini", "minggu lalu", nama bulan, tahun, "kemarin") → bulan yang dilihat; tidak ada, atau ada "sepanjang waktu/sejak awal/semua waktu" → **semua waktu** (`dari` 2000-01-01). Hasilnya memuat `filter_dipakai.semua_waktu`, dan prompt mewajibkan jawaban menyebut rentangnya serta tidak menulis "tidak ada" tanpa rentang. Yang diganti: "kalau periode tidak disebut, pakai bulan yang sedang dilihat" untuk pencarian/penghitungan; total/ringkasan umum tetap bulan yang dilihat.
+- **`merchant` (nama persis) tanpa hasil** diulang otomatis sebagai `kata` (substring) dan hasilnya memuat `merchant_diperluas: true`.
+
 ## Pengujian
 
 - **Unit (`uji:tanya`):**

@@ -103,6 +103,10 @@ Selain itu, setelah tersimpan, **jejak cara mencatatnya hilang**: foto draft dan
   Thumbnail draft yang sekarang dihapus saat dikonfirmasi **dipindah** ke `jejak_catat` bila K1 = simpan.
 - Impor: `impor_rekening` menerima daftar `ref` yang dikecualikan. Tanpa perubahan bila pengecualian cukup dilakukan di klien/`rencana.ts` sebelum dikirim.
 
+## Pembaruan: tanggal tidak tertera (SPEC-ketepatan-ai B2, 6 Des 2026)
+
+Hasil baca gambar yang tanggalnya tidak tertera di bukti (`tanggal_terbaca` false) dicatat dengan hari ini, dan petunjuk draft membawa `tanggal_tebakan` (selain `ragu`): draft tidak ikut **Simpan semua**, dan kartu Periksa menulis "Tanggal & jam tidak tertera di bukti, dipakai hari ini. Cek dulu ya." sebagai ganti teks ragu umum. Tanpa jenis pertanyaan baru.
+
 ## Pengujian
 
 - **Unit:**

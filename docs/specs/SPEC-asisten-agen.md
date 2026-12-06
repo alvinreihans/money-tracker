@@ -239,6 +239,10 @@ Dikerjakan di branch `feat/asisten-agen`, migrasi `20261124000000_ubah_kategori_
     - **Riwayat lama**: percakapan tersimpan dengan kartu bentuk lama (`usulan` + `usulanKeadaan`) tetap bisa dibuka; kartunya tampil sebagai keadaan saja, tanpa tombol ("2 transaksi X diubah jadi Makan." / "Usulan ubah … (tidak diterapkan).", dengan catatan "Kartu lama: tidak bisa diterapkan atau diurungkan lagi dari sini"). Jawaban `/api/tanya` tidak lagi berisi `usulan`.
     - **Yang dihapus**: cabang `kategori_baru` di `POST /api/kategori-merchant` (hanya dipakai kartu lama). Rute itu, `ubahKategoriMerchant`, dan `kembalikanKategori` tetap dipakai tawaran "Ubah juga N transaksi lain?" sesudah Ubah transaksi & koreksi di obrolan Catat (SPEC-ingat-kategori B/C), yang Urungkan-nya tetap di notifikasi.
 
+## Pembaruan: sebutan merchant di `usul_ubah_kategori` (SPEC-ketepatan-ai A1, 6 Des 2026)
+
+`usul_ubah_kategori` mencari transaksinya dengan **sebutan** (`cariSerupa(..., { sebutan: true })`): selain nama yang sama menurut aturan ingatan, nama yang kata-katanya diawali sebutan user ikut ("MIDI" → "MIDI KOTA WISATA 2", "MIDI LIVINGSTON F"; sebutan minimal 3 huruf, bukan "AMIDI"). Kartu usulan menambah catatan "Mencakup nama merchant: …" dan **tidak** menulis "Transaksi berikutnya … otomatis" bila yang ikut bukan satu nama yang sama (ingatan berikutnya hanya untuk nama yang sama menurut `merchantSama`).
+
 ## Belum diterapkan
 
 - **Server MCP**: aplikasi menyediakan alat-alat di atas lewat MCP + OAuth supaya Claude (claude.ai / Claude Code) bisa bekerja langsung dengan data user.
