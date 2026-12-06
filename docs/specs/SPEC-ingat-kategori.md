@@ -117,7 +117,7 @@ User bisa menulis ke Tanya AI: "waitenjoy itu laundry, tolong betulkan" atau "tr
 ## Pembaruan (SPEC-ketepatan-ai, 6 Des 2026)
 
 - **Permintaan eksplisit memakai sebutan (A1).** `merchantSama` (ingatan otomatis, awalan minimal 6 huruf) **tidak berubah**. Hanya permintaan user lewat Tanya AI ("ubah semua merchant MIDI") memakai `merchantMengandung`: tiap kata yang disebut harus diawali kata nama merchant, sebutan minimal 3 huruf.
-- **Kamus awalan merchant (C1)** diterapkan sesudah ingatan: bila ingatan user tidak menentukan, nama yang jelas ("QRIS IDM …" = Indomaret, ShopeeFood, SPP) menggantikan tebakan AI untuk pengeluaran, hanya bila kategorinya ada di akun. **Ingatan user tetap menang atas kamus.** Lihat `src/lib/kamus-merchant.ts`.
+- **Kamus awalan merchant (C1)** diterapkan sesudah ingatan: bila ingatan user tidak menentukan, nama yang jelas ("QRIS IDM …" = Indomaret, ShopeeFood, SPP) menggantikan tebakan AI untuk pengeluaran, hanya bila kategorinya ada di akun. **Ingatan yang namanya sama persis tetap menang atas kamus; ingatan yang hanya cocok lewat awalan nama dikalahkan kamus** (revisi K3b: "ShopeeFood" tidak boleh mengikuti ingatan "Shopee"). Lihat `src/lib/kamus-merchant.ts`.
 - **"Yang terbaru menang" dipertahankan, juga saat seri.** Aturan "seri = tidak diingat" dicoba dan dibatalkan: membuang koreksi satu-lawan-satu yang justru tujuan fitur ini.
 
 ## Pengujian
