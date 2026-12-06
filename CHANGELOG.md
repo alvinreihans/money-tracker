@@ -21,6 +21,21 @@ docs/specs/SPEC-catat-tuntas.md (fase 1 & 2 selesai di 2.4.0, fase 3 di 2.5.0, f
 
 ## [Unreleased]
 
+### Ditambah
+- **Bayar tagihan PayLater sekaligus** (SPEC-paylater-gabungan, tahap 1). Kalau satu penyedia (mis. Shopee PayLater) punya dua rencana cicilan atau lebih, Utang & Piutang menampilkan **Bayar tagihan Shopee PayLater**: centang cicilan lintas rencana (yang menunggak dan jatuh tempo ≤ 30 hari tercentang), isi total, pilih kantong, bayar sekali. Selisih di atas jumlah cicilan dicatat sebagai Biaya admin. Semuanya tersimpan atomik dan bisa **diurungkan sekaligus**. Cicilan tiap rencana tetap dibayar berurutan.
+- **Impor rekening koran mengenali tagihan gabungan.** Satu baris bayar SPayLater yang jumlahnya sama dengan beberapa cicilan (lintas rencana) kini menautkan semua cicilan itu bila kombinasinya tunggal, bukan lagi jatuh ke "pindah kantong" dengan cicilan yang tetap tampil belum dibayar. Impor ulang tidak menggandakan.
+- Perlu menjalankan migrasi `20261206000000_paylater_gabungan.sql` (`npm run db:migrate`) sebelum fitur ini dipakai di produksi.
+
+### Diperbaiki
+- `tanggalSah` tidak lagi melempar galat untuk tanggal yang mustahil seperti "2026-13-40" (kini dianggap tidak sah).
+- **AI lebih tepat** (SPEC-ketepatan-ai, dari UAT produksi 6 Des 2026).
+  - **Tanya AI bisa menemukan merchant yang disebut sebagian.** "Ubah semua merchant MIDI jadi Belanja harian" kini menemukan "MIDI KOTA WISATA 2" dan sejenisnya (sebutan minimal 3 huruf, diawali kata nama merchant). Kartu usulan menyebut nama merchant yang ikut. Pencarian dengan nama persis yang kosong diulang otomatis sebagai kata.
+  - **Tanya AI tidak lagi diam-diam hanya melihat bulan ini.** "Ada berapa transaksi Lainnya?" kini dicari di semua waktu bila pertanyaannya tidak menyebut periode, dan jawabannya menyebut rentangnya.
+  - **Gambar yang bukan transaksi atau transaksi gagal tidak dicatat lagi.** Halaman promo seperti "Saldo Kaget" dan bukti "Transaksimu gagal, dana dikembalikan" ditolak dengan pesan yang jelas (di Bagikan latar: notifikasi "Tidak dicatat").
+  - **Tanggal yang tidak tertera di bukti ditandai.** Draft dengan tanggal hari ini (karena bukti tidak memuat tanggal) tidak ikut "Simpan semua", dan kartu Periksa menyebutnya.
+  - **Kategori merchant yang jelas lebih tepat:** kamus awalan untuk Indomaret/Alfamart (termasuk "QRIS IDM …"), ShopeeFood/GoFood/GrabFood, SPBU, tagihan (PLN, byU, Telkomsel, IndiHome), SPP/UKT, dan marketplace. Ingatan kategori user tetap lebih diutamakan.
+  - Prompt pembaca: nominal pada nama produk ("Token PLN 100.000") tidak mengalahkan total bayar, dan arah "Isi Saldo Bank Transfer - Bank BRI … ShopeePay" tidak lagi terbalik.
+
 ## [2.16.0] — 2026-11-09
 
 ### Ditambah

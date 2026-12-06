@@ -100,7 +100,7 @@ Langkah lengkap, termasuk jebakan koneksi Supabase, ada di [SETUP.md](SETUP.md).
 | `npm run test:teks` | Diagnostik jalur teks |
 | `npm run ukur:ocr` | Ukur kualitas OCR |
 | `npm run ukur:teks` | Ukur ketepatan AI membaca teks ketikan (18 kalimat, Groq sungguhan) |
-| `npm run uji:<nama>` | Skrip uji per area: `validasi`, `tanggal`, `saran`, `analitik`, `kantong`, `kategori`, `pinjaman`, `notifikasi`, `ekspor`, `draft`, `waktu`, `riwayat`, `tanya`, `arah`, `metode`, `ingat`, `simpanan`, `rekening`, `lengkapi`, `bundle` |
+| `npm run uji:<nama>` | Skrip uji per area: `validasi`, `tanggal`, `saran`, `analitik`, `kantong`, `kategori`, `pinjaman`, `notifikasi`, `ekspor`, `draft`, `waktu`, `riwayat`, `tanya`, `arah`, `metode`, `ingat`, `simpanan`, `rekening`, `lengkapi`, `ketepatan`, `bundle` |
 | `npm run cek:rekening -- <folder/pdf>` | Diagnostik lokal impor rekening koran atas PDF di luar repo; hanya mencetak angka (baris, validasi saldo, pasangan, bunga) |
 | `npm run uji:isolasi` | Akun lain tidak bisa membaca, mengubah, atau merujuk data akun ini (lewat API sungguhan) |
 | `npm run eval:tanya` | Evaluasi jawaban Tanya AI |
