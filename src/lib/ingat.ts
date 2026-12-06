@@ -69,8 +69,19 @@ export interface BarisIngat {
  * (SPEC-ketepatan-ai C2) dan dibatalkan karena membuang koreksi satu-lawan-satu.
  */
 export function ingatKategori(baris: BarisIngat[], merchant: string, type: string): { category: string; kelompok: string | null } | null {
+  const d = ingatKategoriDetail(baris, merchant, type);
+  return d ? { category: d.category, kelompok: d.kelompok } : null;
+}
+
+/**
+ * Sama dengan `ingatKategori`, ditambah `persis`: nama merchant transaksi yang diingat sama persis
+ * dengan `merchant` (tanpa beda huruf/spasi/tanda baca). False berarti cocoknya hanya lewat awalan
+ * atau kata ("Shopee" untuk "ShopeeFood"). SPEC-ketepatan-ai K3b: ingatan yang tidak persis
+ * dikalahkan kamus merchant.
+ */
+export function ingatKategoriDetail(baris: BarisIngat[], merchant: string, type: string): { category: string; kelompok: string | null; persis: boolean } | null {
   const t = baris.find((b) => b.type === type && !b.cicilan_id && b.category !== LAINNYA && merchantSama(b.merchant, merchant));
-  return t ? { category: t.category, kelompok: t.kelompok ?? null } : null;
+  return t ? { category: t.category, kelompok: t.kelompok ?? null, persis: kunciMerchant(t.merchant) === kunciMerchant(merchant) } : null;
 }
 
 // ponytail: 300 transaksi terakhir dalam setahun; naikkan atau pindahkan ke indeks bila merchant lama terlupa.
@@ -78,6 +89,12 @@ const BATAS_INGAT = 300;
 
 /** Dipakai simpanTransaksi untuk hasil AI. */
 export async function ambilIngatan(supabase: SupabaseClient, merchant: string, type: string) {
+  const d = await ambilIngatanDetail(supabase, merchant, type);
+  return d ? { category: d.category, kelompok: d.kelompok } : null;
+}
+
+/** `ambilIngatan` beserta penanda `persis` (lihat ingatKategoriDetail). */
+export async function ambilIngatanDetail(supabase: SupabaseClient, merchant: string, type: string) {
   const { data } = await supabase
     .from("transactions")
     .select("merchant, category, kelompok, type, cicilan_id")
@@ -90,7 +107,7 @@ export async function ambilIngatan(supabase: SupabaseClient, merchant: string, t
     .order("transaction_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(BATAS_INGAT);
-  return ingatKategori((data ?? []) as BarisIngat[], merchant, type);
+  return ingatKategoriDetail((data ?? []) as BarisIngat[], merchant, type);
 }
 
 export interface BarisSerupa extends BarisIngat {

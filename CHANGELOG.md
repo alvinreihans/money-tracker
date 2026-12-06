@@ -34,6 +34,7 @@ docs/specs/SPEC-catat-tuntas.md (fase 1 & 2 selesai di 2.4.0, fase 3 di 2.5.0, f
   - **Gambar yang bukan transaksi atau transaksi gagal tidak dicatat lagi.** Halaman promo seperti "Saldo Kaget" dan bukti "Transaksimu gagal, dana dikembalikan" ditolak dengan pesan yang jelas (di Bagikan latar: notifikasi "Tidak dicatat").
   - **Tanggal yang tidak tertera di bukti ditandai.** Draft dengan tanggal hari ini (karena bukti tidak memuat tanggal) tidak ikut "Simpan semua", dan kartu Periksa menyebutnya.
   - **Kategori merchant yang jelas lebih tepat:** kamus awalan untuk Indomaret/Alfamart (termasuk "QRIS IDM …"), ShopeeFood/GoFood/GrabFood, SPBU, tagihan (PLN, byU, Telkomsel, IndiHome), SPP/UKT, dan marketplace. Ingatan kategori user tetap lebih diutamakan.
+  - Kamus merchant tidak lagi dikalahkan ingatan yang hanya cocok lewat awalan nama: "ShopeeFood" tidak lagi mengikuti ingatan "Shopee" (Tagihan). Ingatan dengan nama yang sama persis tetap menang (koreksimu tidak terlupa).
   - Prompt pembaca: nominal pada nama produk ("Token PLN 100.000") tidak mengalahkan total bayar, dan arah "Isi Saldo Bank Transfer - Bank BRI … ShopeePay" tidak lagi terbalik.
 
 ## [2.16.0] — 2026-11-09
