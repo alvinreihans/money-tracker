@@ -348,6 +348,19 @@ function dbTiruan(data: Record<string, unknown[]>) {
   const e = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [] });
   await simpanTransaksi(e.db, "u1", { ...dasar, merchant: "Warung Bu Yani", category: "food", source: "receipt", raw_ocr_text: "Total 18.400 Indomaret promo" });
   assert.equal(isiTx(e.log).category, "food", "OCR mentah tidak dipakai kamus");
+  // K3b (UAT ulang produksi): ingatan "Shopee" (Tagihan) hanya cocok lewat awalan untuk "ShopeeFood": kamus yang menang.
+  const riwayatShopee = [{ merchant: "Shopee", category: "bills", kelompok: null, type: "expense", cicilan_id: null }];
+  const sf = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: riwayatShopee });
+  await simpanTransaksi(sf.db, "u1", { ...dasar, merchant: "ShopeeFood", category: "bills", amount: 2_000 });
+  assert.equal(isiTx(sf.log).category, "food", "ingatan lewat awalan dikalahkan kamus (ShopeeFood = Makan)");
+  // Ingatan dengan nama yang sama persis tetap menang atas kamus (koreksi user untuk merchant itu).
+  const sp = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [{ merchant: "ShopeeFood", category: "bills", kelompok: null, type: "expense", cicilan_id: null }] });
+  await simpanTransaksi(sp.db, "u1", { ...dasar, merchant: "ShopeeFood", category: "food", amount: 2_000 });
+  assert.equal(isiTx(sp.log).category, "bills", "ingatan persis > kamus");
+  // Tanpa aturan kamus, ingatan lewat awalan bekerja seperti sebelumnya ("WAITENJOY.CO" = "WAITENJOY.COM").
+  const wj = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [{ merchant: "WAITENJOY.CO", category: "education", kelompok: null, type: "expense", cicilan_id: null }] });
+  await simpanTransaksi(wj.db, "u1", { ...dasar, merchant: "WAITENJOY.COM", category: "food", amount: 12_000 });
+  assert.equal(isiTx(wj.log).category, "education", "tanpa aturan kamus: ingatan awalan tetap dipakai");
   // Pemasukan tidak disentuh kamus.
   const f = dbTiruan({ user_accounts: KANTONG, categories: KAT, transactions: [] });
   await simpanTransaksi(f.db, "u1", { ...dasar, type: "income", category: "refund", merchant: "Tokopedia" });

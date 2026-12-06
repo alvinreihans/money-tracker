@@ -4,7 +4,7 @@
  * kamus merchant (C1), dan ingatan (C2 dibatalkan: terbaru tetap menang). Tanpa AI maupun database.
  */
 import assert from "node:assert/strict";
-import { ingatKategori, merchantMengandung, merchantSama, type BarisIngat } from "../src/lib/ingat.ts";
+import { ingatKategori, ingatKategoriDetail, merchantMengandung, merchantSama, type BarisIngat } from "../src/lib/ingat.ts";
 import { kategoriDariKamus, slugDariKamus } from "../src/lib/kamus-merchant.ts";
 import { lengkapiArgumen, periodeDisebut, SEMUA_WAKTU_DARI, tanggalSah } from "../src/lib/tanya.ts";
 import { buildSystemPrompt, normalize, penolakanBukti, teksBuktiGagal } from "../src/lib/extract.ts";
@@ -128,6 +128,15 @@ assert.deepEqual(ingatKategori([b("Shopee", "bills"), b("Shopee", "shopping")], 
 assert.deepEqual(ingatKategori([b("Shopee", "bills"), b("Shopee", "shopping"), b("Shopee", "shopping")], "Shopee", "expense"), { category: "bills", kelompok: null }, "terbaru menang walau minoritas");
 assert.equal(ingatKategori([b("Shopee", "other"), b("Shopee", "other")], "Shopee", "expense"), null, "Lainnya tidak diingat");
 assert.equal(ingatKategori([b("Kopi", "food")], "Kopi Kenangan Mantan", "expense"), null, "awalan terlalu pendek tidak cocok");
+
+// ---------------------------------------------------------------- K3b: ingatan persis vs lewat awalan
+assert.deepEqual(ingatKategoriDetail([b("Shopee", "bills")], "Shopee", "expense"), { category: "bills", kelompok: null, persis: true }, "nama sama persis");
+assert.equal(ingatKategoriDetail([b("SHOPEE", "bills")], "shopee", "expense")?.persis, true, "beda huruf besar-kecil tetap persis");
+assert.equal(ingatKategoriDetail([b("QRIS IDM TCJ7", "food")], "qris idm-tcj7", "expense")?.persis, true, "beda tanda baca tetap persis");
+assert.equal(ingatKategoriDetail([b("Shopee", "bills")], "ShopeeFood", "expense")?.persis, false, "awalan: Shopee untuk ShopeeFood");
+assert.equal(ingatKategoriDetail([b("WAITENJOY.CO", "food")], "WAITENJOY.COM", "expense")?.persis, false, "nama terpotong bukan persis");
+assert.equal(ingatKategoriDetail([b("Shopee", "bills")], "Lazada", "expense"), null, "tidak cocok");
+assert.deepEqual(ingatKategori([b("Shopee", "bills")], "ShopeeFood", "expense"), { category: "bills", kelompok: null }, "ingatKategori lama tetap mengembalikan hasilnya (impor & Lengkapi tidak berubah)");
 
 // ---------------------------------------------------------------- B1 & B2: status & tanggal bukti
 const dasar = { amount: 0, type: "expense" as const, category: "other", transaction_date: "2026-10-11", document_type: "payment_proof" as const };
