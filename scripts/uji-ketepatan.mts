@@ -194,6 +194,11 @@ assert.equal(ingatKategoriDetail([b("Shopee", "bills")], "ShopeeFood", "expense"
   assert.deepEqual([tanpaSumber.payment_method, tanpaSumber.cicilan], [null, "Shopee PayLater"], "sumber tidak disebut: dikosongkan supaya ditanya");
   assert.equal(perbaikiBayarPaylater(groqKeliru, "bayar spaylater 150rb dari bank antah berantah", kantong).payment_method, null, "kantong yang disebut tidak ada di daftar: dikosongkan");
   assert.equal(perbaikiBayarPaylater(groqKeliru, "bayar spaylater 150rb dari shopee paylater", kantong), groqKeliru, "sumbernya paylater itu sendiri: dibiarkan (belanja, bukan pelunasan)");
+  const objekKosong = { ...groqKeliru, payment_method: null, cicilan: null, paylater: { penyedia: "Shopee PayLater", tenor: null, per_cicilan: null, jatuh_tempo: null } };
+  const c = perbaikiBayarPaylater(objekKosong, "bayar spaylater 150rb dari seabank", kantong);
+  assert.deepEqual([c.paylater, c.cicilan, c.payment_method], [null, "Shopee PayLater", "SeaBank"], "B6b: paylater hanya nama = pelunasan, bukan rencana cicilan");
+  const adaTenor = { ...objekKosong, paylater: { penyedia: "Shopee PayLater", tenor: 3, per_cicilan: null, jatuh_tempo: null } };
+  assert.equal(perbaikiBayarPaylater(adaTenor, "bayar spaylater 150rb dari seabank", kantong), adaTenor, "B6b: paylater bertenor dibiarkan");
   assert.equal(perbaikiBayarPaylater({ ...groqKeliru, cicilan: "Shopee PayLater" }, "bayar spaylater 150rb dari seabank", kantong).payment_method, "SeaBank", "cicilan sudah terisi: sumber tetap dibetulkan");
   // Penyedia lain.
   assert.deepEqual([perbaikiBayarPaylater({ ...groqKeliru, payment_method: "SPinjam" }, "bayar cicilan spinjam 350rb dari jago", kantong).payment_method, perbaikiBayarPaylater({ ...groqKeliru, payment_method: "SPinjam" }, "bayar cicilan spinjam 350rb dari jago", kantong).cicilan], ["Jago", "SPinjam"]);

@@ -365,18 +365,21 @@ const SESUDAH_SUMBER = /\b(?:dari|pakai|pake|via|lewat|dengan|dgn)\s+([^,.;]+)/g
  */
 export function perbaikiBayarPaylater<E extends { paylater: InfoPaylater | null; cicilan: string | null; payment_method: string | null }>(e: E, teks: string, kantong: string[] = []): E {
   const penyedia = penyediaPaylater(teks);
-  if (!penyedia || e.paylater || !KATA_BAYAR.test(teks)) return e;
+  // `paylater` yang hanya berisi nama penyedia (tanpa tenor, cicilan, jatuh tempo) bukan rencana cicilan: itu pelunasan
+  // yang salah isi (gpt-oss-120b menjawab begitu untuk "bayar spaylater 150rb dari seabank").
+  const hanyaNama = Boolean(e.paylater && e.paylater.tenor == null && e.paylater.per_cicilan == null && e.paylater.jatuh_tempo == null);
+  if (!penyedia || (e.paylater && !hanyaNama) || !KATA_BAYAR.test(teks)) return e;
   const sumber = [...teks.matchAll(SESUDAH_SUMBER)].map((m) => m[1].trim());
   if (sumber.some((s) => penyediaPaylater(s.slice(0, 30)))) return e;
   const cicilan = e.cicilan ?? penyedia;
   let payment_method = e.payment_method;
-  if (penyediaPaylater(payment_method)) {
+  if (!payment_method || penyediaPaylater(payment_method)) {
     const ketemu = kantong
       .filter((n) => normal(n) && !penyediaPaylater(n) && sumber.some((s) => normal(s).includes(normal(n))))
       .sort((a, b) => b.length - a.length)[0];
     payment_method = ketemu ?? null;
   }
-  return cicilan === e.cicilan && payment_method === e.payment_method ? e : { ...e, cicilan, payment_method };
+  return cicilan === e.cicilan && payment_method === e.payment_method && !hanyaNama ? e : { ...e, cicilan, payment_method, paylater: hanyaNama ? null : e.paylater };
 }
 
 /** Keterangan transaksi pembayaran cicilan: "Cicilan 2/3 · Shopee PayLater". */
