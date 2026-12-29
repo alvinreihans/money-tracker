@@ -52,6 +52,7 @@ Bagian **Belum diterapkan** di akhir spec berisi rencana yang belum ada di kode.
 | [asisten-agen](SPEC-asisten-agen.md) | Tanya AI jadi agen: alat baca lebar, usulan ubah data, model ringan/berat otomatis | diterapkan, 2.16.0 |
 | [ketepatan-ai](SPEC-ketepatan-ai.md) | Perbaikan ketepatan AI dari UAT produksi: pencarian merchant & rentang Tanya AI, gambar gagal/bukan transaksi, tanggal tak terbaca, kamus merchant, ingatan seri | diterapkan di kode, belum dirilis |
 | [paylater-gabungan](SPEC-paylater-gabungan.md) | Bayar tagihan PayLater gabungan: beberapa cicilan lintas rencana dalam satu pembayaran, dicocokkan ke satu baris rekening koran | tahap 1 diterapkan di kode, migrasi belum dijalankan |
+| [bukti-bayar](SPEC-bukti-bayar.md) | Baca bukti bayar dengan benar: cicilan PayLater, isi saldo, tanggal, cashback, nominal | draf, menunggu review |
 
 ## Spec baru
 
